@@ -1,0 +1,370 @@
+"""Stage 4/5 tests: build Op nodes directly (no ANTLR needed) and run them.
+
+Every expected value below is a hand-derived literal:
+  80F = (80-32)*5/9 = 26.666...C      86F = 30C       212F = 100C
+  10m = 600s
+"""
+import json
+import os
+import tempfile
+import unittest
+
+from _paths import ROOT  # noqa: F401  (puts project root on sys.path)
+
+from module.ASTUtils import (BinExpr, BoolLit, DeclareOp, DeviceRef, MutateOp,
+                             QueryOp, RuleOp, ShowOp, UnitLit)
+from module.Database import Database
+from module.utilFunction import (DomusTypeError, Environment, MutabilityError,
+                                 ScopeError)
+
+
+def run(env, op):
+    op.action(env)
+    return op.to_dict()
+
+
+def kitchen_env():
+    env = Environment(Database(None))
+    run(env, DeclareOp("sensor", ["temp"], "kitchen", UnitLit(20, "C")))
+    run(env, DeclareOp("actuator", ["fan", "alarm"], "kitchen", BoolLit(False)))
+    return env
+
+
+def value(env, room, device, unit=None):
+    return run(env, QueryOp(room, device, unit))["value"]
+
+
+def hot_rule(op=">", limit=None, device="fan"):
+    limit = limit or UnitLit(80, "F")
+    return RuleOp(BinExpr(op, DeviceRef("kitchen", "temp"), limit),
+                  "kitchen", device, BoolLit(True))
+
+
+RULE_TEXT = "when kitchen temp > 80F then set kitchen fan to on"
+
+
+class UnitCoercionTests(unittest.TestCase):
+    def test_fahrenheit_literal_normalises_to_celsius(self):
+        self.assertAlmostEqual(UnitLit(80, "F").normalized, 26.666667, places=5)
+        self.assertEqual(UnitLit(32, "F").normalized, 0)
+
+    def test_minutes_normalise_to_seconds(self):
+        self.assertEqual(UnitLit(10, "M").normalized, 600)
+
+    def test_literal_dimensions(self):
+        self.assertEqual(UnitLit(5, "C").dtype, "temp")
+        self.assertEqual(UnitLit(5, "S").dtype, "time")
+
+
+class DeclareTests(unittest.TestCase):
+    def test_id_list_declares_every_device(self):
+        env = kitchen_env()
+        status = run(env, QueryOp("kitchen"))["devices"]
+        self.assertEqual(
+            [(d["name"], d["kind"], d["value"]) for d in status],
+            [("temp", "sensor", "20C"), ("fan", "actuator", "off"),
+             ("alarm", "actuator", "off")])
+
+    def test_time_sensor_is_stored_in_seconds(self):
+        env = kitchen_env()
+        run(env, DeclareOp("sensor", ["timer"], "kitchen", UnitLit(10, "M")))
+        self.assertEqual(value(env, "kitchen", "timer"), "600s")
+
+    def test_redeclaring_a_device_is_rejected(self):
+        env = kitchen_env()
+        with self.assertRaises(ScopeError):
+            run(env, DeclareOp("actuator", ["fan"], "kitchen", BoolLit(True)))
+        self.assertEqual(value(env, "kitchen", "fan"), "off")
+
+    def test_duplicate_inside_one_list_declares_nothing(self):
+        env = Environment(Database(None))
+        with self.assertRaises(ScopeError):
+            run(env, DeclareOp("actuator", ["fan", "fan"], "hall", BoolLit(False)))
+        with self.assertRaises(ScopeError):
+            run(env, QueryOp("hall"))
+
+    def test_initial_value_must_type_check(self):
+        env = Environment(Database(None))
+        with self.assertRaises(DomusTypeError):
+            run(env, DeclareOp("sensor", ["t"], "hall",
+                               BinExpr("+", UnitLit(20, "C"), UnitLit(5, "M"))))
+
+
+class MutateTests(unittest.TestCase):
+    def test_set_changes_an_actuator(self):
+        env = kitchen_env()
+        run(env, MutateOp("set", "kitchen", "fan", BoolLit(True)))
+        self.assertEqual(value(env, "kitchen", "fan"), "on")
+
+    def test_set_on_sensor_is_a_mutability_error(self):
+        env = kitchen_env()
+        with self.assertRaises(MutabilityError):
+            run(env, MutateOp("set", "kitchen", "temp", UnitLit(100, "C")))
+        self.assertEqual(value(env, "kitchen", "temp"), "20C")
+
+    def test_simulate_changes_a_sensor(self):
+        env = kitchen_env()
+        run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(30, "C")))
+        self.assertEqual(value(env, "kitchen", "temp"), "30C")
+
+    def test_simulate_on_actuator_is_rejected(self):  # design call, see spec
+        env = kitchen_env()
+        with self.assertRaises(MutabilityError):
+            run(env, MutateOp("simulate", "kitchen", "fan", BoolLit(True)))
+        self.assertEqual(value(env, "kitchen", "fan"), "off")
+
+    def test_addition_and_subtraction(self):
+        env = kitchen_env()
+        run(env, MutateOp("simulate", "kitchen", "temp",
+                          BinExpr("+", UnitLit(25, "C"), UnitLit(5, "C"))))
+        self.assertEqual(value(env, "kitchen", "temp"), "30C")
+        run(env, MutateOp("simulate", "kitchen", "temp",
+                          BinExpr("-", UnitLit(30, "C"), UnitLit(5, "C"))))
+        self.assertEqual(value(env, "kitchen", "temp"), "25C")
+
+    def test_fahrenheit_is_coerced_to_celsius_on_store(self):
+        env = kitchen_env()
+        run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(212, "F")))
+        self.assertEqual(value(env, "kitchen", "temp"), "100C")
+
+    def test_bool_into_temp_sensor_is_a_type_error(self):
+        env = kitchen_env()
+        with self.assertRaises(DomusTypeError):
+            run(env, MutateOp("simulate", "kitchen", "temp", BoolLit(True)))
+        self.assertEqual(value(env, "kitchen", "temp"), "20C")
+
+    def test_temp_plus_time_is_a_type_error(self):
+        env = kitchen_env()
+        with self.assertRaises(DomusTypeError):
+            run(env, MutateOp("simulate", "kitchen", "temp",
+                              BinExpr("+", UnitLit(20, "C"), UnitLit(5, "M"))))
+
+    def test_arithmetic_on_bools_is_a_type_error(self):
+        env = kitchen_env()
+        with self.assertRaises(DomusTypeError):
+            run(env, MutateOp("set", "kitchen", "fan",
+                              BinExpr("+", BoolLit(True), BoolLit(False))))
+
+    def test_temp_into_actuator_is_a_type_error(self):
+        env = kitchen_env()
+        with self.assertRaises(DomusTypeError):
+            run(env, MutateOp("set", "kitchen", "fan", UnitLit(20, "C")))
+
+    def test_undeclared_room_is_a_scope_error(self):
+        env = kitchen_env()
+        with self.assertRaises(ScopeError):
+            run(env, MutateOp("set", "bedroom", "ac", BoolLit(True)))
+
+    def test_undeclared_device_in_known_room_is_a_scope_error(self):
+        env = kitchen_env()
+        with self.assertRaises(ScopeError):
+            run(env, MutateOp("set", "kitchen", "ac", BoolLit(True)))
+
+
+class RuleRegistrationTests(unittest.TestCase):
+    def test_valid_rule_is_listed_with_its_source_text(self):
+        env = kitchen_env()
+        run(env, hot_rule())
+        self.assertEqual(run(env, ShowOp("rules"))["rules"], [RULE_TEXT])
+
+    def test_temp_plus_time_in_condition_is_rejected_and_not_stored(self):
+        env = kitchen_env()
+        bad = RuleOp(BinExpr(">", DeviceRef("kitchen", "temp"),
+                             BinExpr("+", UnitLit(20, "C"), UnitLit(5, "M"))),
+                     "kitchen", "fan", BoolLit(True))
+        with self.assertRaises(DomusTypeError):
+            run(env, bad)
+        self.assertEqual(run(env, ShowOp("rules"))["rules"], [])
+
+    def test_comparing_temp_with_time_is_a_type_error(self):
+        env = kitchen_env()
+        with self.assertRaises(DomusTypeError):
+            run(env, hot_rule(limit=UnitLit(5, "M")))
+
+    def test_ordering_on_bools_is_a_type_error(self):
+        env = kitchen_env()
+        bad = RuleOp(BinExpr(">", DeviceRef("kitchen", "fan"), BoolLit(True)),
+                     "kitchen", "alarm", BoolLit(True))
+        with self.assertRaises(DomusTypeError):
+            run(env, bad)
+
+    def test_condition_must_be_boolean(self):
+        env = kitchen_env()
+        bad = RuleOp(DeviceRef("kitchen", "temp"), "kitchen", "fan", BoolLit(True))
+        with self.assertRaises(DomusTypeError):
+            run(env, bad)
+
+    def test_action_on_a_sensor_is_a_mutability_error(self):
+        env = kitchen_env()
+        with self.assertRaises(MutabilityError):
+            run(env, RuleOp(BinExpr(">", DeviceRef("kitchen", "temp"), UnitLit(1, "C")),
+                            "kitchen", "temp", UnitLit(0, "C")))
+
+    def test_undeclared_device_in_condition_is_a_scope_error(self):
+        env = kitchen_env()
+        bad = RuleOp(BinExpr(">", DeviceRef("kitchen", "humidity"), UnitLit(1, "C")),
+                     "kitchen", "fan", BoolLit(True))
+        with self.assertRaises(ScopeError):
+            run(env, bad)
+
+    def test_action_value_type_must_match_the_actuator(self):
+        env = kitchen_env()
+        bad = RuleOp(BinExpr(">", DeviceRef("kitchen", "temp"), UnitLit(1, "C")),
+                     "kitchen", "fan", UnitLit(5, "C"))
+        with self.assertRaises(DomusTypeError):
+            run(env, bad)
+
+    def test_registering_does_not_fire_even_if_condition_already_true(self):
+        env = kitchen_env()
+        run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(40, "C")))
+        run(env, hot_rule())
+        self.assertEqual(value(env, "kitchen", "fan"), "off")
+
+
+class ReactiveEvaluationTests(unittest.TestCase):
+    def test_rule_fires_when_a_simulated_sensor_crosses_the_threshold(self):
+        env = kitchen_env()
+        run(env, hot_rule())
+        result = run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(27, "C")))  # 80.6F
+        self.assertEqual(value(env, "kitchen", "fan"), "on")
+        self.assertEqual(
+            [(t["rule"], t["target"], t["value"]) for t in result["triggered"]],
+            [(RULE_TEXT, "kitchen.fan", "on")])
+
+    def test_rule_stays_quiet_below_the_threshold(self):
+        env = kitchen_env()
+        run(env, hot_rule())
+        result = run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(26, "C")))  # 78.8F
+        self.assertEqual(value(env, "kitchen", "fan"), "off")
+        self.assertEqual(result["triggered"], [])
+
+    def test_strict_and_inclusive_comparison_at_exactly_80f(self):
+        env = kitchen_env()
+        run(env, hot_rule(op=">"))
+        run(env, hot_rule(op=">=", device="alarm"))
+        run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(80, "F")))
+        self.assertEqual(value(env, "kitchen", "fan"), "off")
+        self.assertEqual(value(env, "kitchen", "alarm"), "on")
+
+    def test_celsius_rule_threshold(self):
+        env = kitchen_env()
+        run(env, RuleOp(BinExpr(">=", DeviceRef("kitchen", "temp"), UnitLit(30, "C")),
+                        "kitchen", "alarm", BoolLit(True)))
+        run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(29, "C")))
+        self.assertEqual(value(env, "kitchen", "alarm"), "off")
+        run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(30, "C")))
+        self.assertEqual(value(env, "kitchen", "alarm"), "on")
+
+    def test_set_never_evaluates_rules(self):
+        env = kitchen_env()
+        run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(40, "C")))
+        run(env, hot_rule())
+        result = run(env, MutateOp("set", "kitchen", "alarm", BoolLit(True)))
+        self.assertEqual(result["triggered"], [])
+        self.assertEqual(value(env, "kitchen", "fan"), "off")
+
+    def test_rule_can_act_on_a_different_room(self):
+        env = kitchen_env()
+        run(env, DeclareOp("actuator", ["vent"], "attic", BoolLit(False)))
+        run(env, RuleOp(BinExpr(">", DeviceRef("kitchen", "temp"), UnitLit(30, "C")),
+                        "attic", "vent", BoolLit(True)))
+        run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(31, "C")))
+        self.assertEqual(value(env, "attic", "vent"), "on")
+
+
+class QueryTests(unittest.TestCase):
+    def test_temperature_in_fahrenheit(self):
+        env = kitchen_env()
+        run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(30, "C")))
+        self.assertEqual(value(env, "kitchen", "temp", "fahrenheit"), "86F")
+
+    def test_time_in_minutes(self):
+        env = kitchen_env()
+        run(env, DeclareOp("sensor", ["timer"], "kitchen", UnitLit(600, "S")))
+        self.assertEqual(value(env, "kitchen", "timer", "minutes"), "10m")
+
+    def test_incompatible_unit_is_a_type_error(self):
+        env = kitchen_env()
+        with self.assertRaises(DomusTypeError):
+            value(env, "kitchen", "fan", "fahrenheit")
+        with self.assertRaises(DomusTypeError):
+            value(env, "kitchen", "temp", "seconds")
+
+    def test_unknown_device_and_room_are_scope_errors(self):
+        env = kitchen_env()
+        with self.assertRaises(ScopeError):
+            value(env, "kitchen", "oven")
+        with self.assertRaises(ScopeError):
+            run(env, QueryOp("garage"))
+
+
+class ShowTests(unittest.TestCase):
+    def test_show_devices(self):
+        env = kitchen_env()
+        devices = run(env, ShowOp("devices"))["devices"]
+        self.assertEqual(
+            [(d["room"], d["name"], d["value"]) for d in devices],
+            [("kitchen", "temp", "20C"), ("kitchen", "fan", "off"),
+             ("kitchen", "alarm", "off")])
+
+    def test_show_symbol_table_has_kind_and_type_but_no_values(self):
+        env = kitchen_env()
+        symbols = run(env, ShowOp("symbol table"))["symbols"]
+        self.assertEqual(symbols[0], {"room": "kitchen", "name": "temp",
+                                      "kind": "sensor", "type": "Temp"})
+        self.assertEqual(symbols[1]["type"], "Bool")
+        self.assertNotIn("value", symbols[0])
+
+    def test_show_on_an_empty_house(self):
+        env = Environment(Database(None))
+        self.assertEqual(run(env, ShowOp("devices"))["devices"], [])
+        self.assertEqual(run(env, ShowOp("rules"))["rules"], [])
+
+
+class PersistenceTests(unittest.TestCase):
+    def test_state_and_rules_survive_a_restart_and_rules_still_fire(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "state.json")
+            env = Environment(Database(path))
+            run(env, DeclareOp("sensor", ["temp"], "kitchen", UnitLit(20, "C")))
+            run(env, DeclareOp("actuator", ["fan"], "kitchen", BoolLit(False)))
+            run(env, hot_rule())
+            run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(22, "C")))
+
+            reborn = Environment(Database(path))
+            self.assertEqual(value(reborn, "kitchen", "temp"), "22C")
+            self.assertEqual(run(reborn, ShowOp("rules"))["rules"], [RULE_TEXT])
+            run(reborn, MutateOp("simulate", "kitchen", "temp", UnitLit(30, "C")))
+            self.assertEqual(value(reborn, "kitchen", "fan"), "on")
+
+    def test_failed_commands_are_not_persisted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "state.json")
+            env = Environment(Database(path))
+            run(env, DeclareOp("sensor", ["temp"], "kitchen", UnitLit(20, "C")))
+            with self.assertRaises(MutabilityError):
+                run(env, MutateOp("set", "kitchen", "temp", UnitLit(99, "C")))
+            self.assertEqual(value(Environment(Database(path)), "kitchen", "temp"), "20C")
+
+    def test_corrupt_state_file_starts_empty_instead_of_crashing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "state.json")
+            with open(path, "w") as fh:
+                fh.write("{ not json")
+            env = Environment(Database(path))
+            self.assertEqual(run(env, ShowOp("devices"))["devices"], [])
+            run(env, DeclareOp("sensor", ["temp"], "kitchen", UnitLit(20, "C")))
+            with open(path) as fh:
+                self.assertIn("kitchen", json.load(fh)["rooms"])
+
+    def test_snapshot_feeds_the_status_panel(self):
+        env = kitchen_env()
+        run(env, hot_rule())
+        snap = env.snapshot()
+        self.assertEqual(snap["rooms"]["kitchen"]["fan"],
+                         {"kind": "actuator", "type": "Bool", "value": "off"})
+        self.assertEqual(snap["rules"], [RULE_TEXT])
+
+
+if __name__ == "__main__":
+    unittest.main()
