@@ -1,10 +1,10 @@
 # Project Specification: DOMUS — A Smart-Home Automation & Simulation Chatbot Built on a Custom ANTLR4 DSL
 
-> **For teammates and other AIs:** read Section 6 (Status) first. After you change anything, update
+> **For teammates** read Section 6 (Status) first. After you change anything, update
 > Section 6 and add a line to Section 9 (Changelog). Do not mark something "Verified" unless you ran it.
 
 ## 1. Project Overview & Academic Alignment
-We are building **DOMUS**, a Domain-Specific Language (DSL) and Chatbot for Smart-Home Automation and Simulation, built for a **Principles of Programming Languages (PPL)** course project.
+We are building **DOMUS**, a Domain-Specific Language (DSL) and Chatbot for Smart Home Automation and Simulation, built for a **Principles of Programming Languages (PPL)** course project.
 
 Crucially, this project MUST follow our course lab architecture using **ANTLR4 (`Domus.g4`)** and the **5-Stage Compiler/Interpreter Pipeline**:
 1. **Stage 1 — Input (`main.py` & `controller/getResponseForUser.py`):** User enters a controlled-English DSL sentence in the Chat GUI.

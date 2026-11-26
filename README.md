@@ -10,7 +10,7 @@ A custom Domain-Specific Language, a 5-stage interpreter, and a chatbot, built w
 ![Streamlit](https://img.shields.io/badge/GUI-Streamlit-FF4B4B?logo=streamlit&logoColor=white)
 ![Course](https://img.shields.io/badge/course-Principles%20of%20Programming%20Languages-6f42c1)
 
-[Demo](#-see-it-in-action) · [Language](#-the-language-in-one-page) · [How it works](#-how-it-works) · [Quick start](#-quick-start) · [Status](#-status)
+[Demo](#-see-it-in-action) · [Language](#-the-language-in-one-page) · [How it works](#-how-it-works) · [Quick start](#-quick-start) · [Status](#-status) · [Team Members](#-team-members)
 
 </div>
 
@@ -18,16 +18,16 @@ A custom Domain-Specific Language, a 5-stage interpreter, and a chatbot, built w
 
 ## What is DOMUS?
 
-DOMUS is a **Domain-Specific Language (DSL)** for smart-home automation and simulation, wrapped in a chat window.
+DOMUS is a **Domain-Specific Language (DSL)** for smart home automation and simulation, wrapped in a chat window.
 You type sentences like `when kitchen temp > 80F then set kitchen fan to on`, and DOMUS **lexes, parses, type-checks and executes** them, rejecting nonsense such as adding degrees to minutes *before* anything happens.
 
 It is a course project for **Principles of Programming Languages (PPL)**, so the compiler pipeline is the point:
 
-- 🧩 **A real grammar**: `Domus.g4`, with recursive rules for device lists and expressions
-- 🌳 **A real AST**: a visitor turns the parse tree into `Op` command objects
-- 🛡️ **A real type system**: dimensional checking (`Temp` vs `Time` vs `Bool`), hardware mutability, scoped symbol table
-- ⚡ **Reactive rules**: `when` rules fire automatically when a simulated sensor changes
-- 🔁 **Implicit unit coercion**: `F → C`, `m → s`, done for you
+- **A real grammar**: `Domus.g4`, with recursive rules for device lists and expressions
+- **A real AST**: a visitor turns the parse tree into `Op` command objects
+- **A real type system**: dimensional checking (`Temp` vs `Time` vs `Bool`), hardware mutability, scoped symbol table
+- **Reactive rules**: `when` rules fire automatically when a simulated sensor changes
+- **Implicit unit coercion**: `F → C`, `m → s`, done for you
 
 ---
 
@@ -88,7 +88,7 @@ Input is a single line, **case-insensitive**.
 **Units for queries:** `celsius` `fahrenheit` `seconds` `minutes`
 
 <details>
-<summary><b>🔒 The rules DOMUS enforces</b></summary>
+<summary><b>The rules DOMUS enforces</b></summary>
 
 <br>
 
@@ -209,11 +209,11 @@ smart-home-dsl/
 
 | | |
 |---|---|
-| ✅ | Semantic layer: symbol table, dimensional types, mutability, unit coercion, reactive rules, JSON persistence (**tested**) |
-| 🟡 | Grammar, visitor, controller, Streamlit GUI: **written, awaiting first local run** with ANTLR |
-| ⬜ | MongoDB backend · rule/device deletion · hours unit · live-demo script |
+| WIP | Semantic layer: symbol table, dimensional types, mutability, unit coercion, reactive rules, JSON persistence (**tested**) |
+| WIP | Grammar, visitor, controller, Streamlit GUI: **written, awaiting first local run** with ANTLR |
+| WIP | MongoDB backend · rule/device deletion · hours unit · live-demo script |
 
-The live tracker, design decisions and open questions are in [`PROJECT_SPEC.md`](PROJECT_SPEC.md). **Update it whenever you change something**, so teammates and other AIs always know what's done and what's next.
+The live tracker, design decisions and open questions are in [`PROJECT_SPEC.md`](PROJECT_SPEC.md). **Update it whenever you change something**, so teammates always know what's done and what's next.
 
 ---
 
@@ -224,6 +224,8 @@ The live tracker, design decisions and open questions are in [`PROJECT_SPEC.md`]
 | Nguyễn Hưng                   | ITCSIU24030   |
 | Nguyễn Dương Đức Thịnh        | ITCSIU24081   |
 | Nguyễn Phúc An                | ITCSIU24001   |
+
+---
 
 <div align="center">
 
