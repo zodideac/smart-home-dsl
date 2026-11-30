@@ -45,6 +45,10 @@ class ScopeError(DomusError):
     label = "Scope Error"
 
 
+class RuleError(DomusError):
+    label = "Rule Error"
+
+
 # --------------------------------------------------------------------- devices
 class Device:
     def __init__(self, kind, dtype, value):
@@ -165,10 +169,22 @@ class Environment:
         if vtype != dev.dtype:
             raise DomusTypeError("%s.%s holds %s, but the rule sets it to %s." % (
                 op.room, op.device, TYPE_NAMES[dev.dtype], TYPE_NAMES[vtype]))
+        if any(r.to_state() == op.to_state() for r in self.rules):
+            raise RuleError("That rule is already registered (rule %d)." % (
+                next(i for i, r in enumerate(self.rules, 1) if r.to_state() == op.to_state())))
         self.rules.append(op)
         self._save()
         return {"rule": op.text, "index": len(self.rules),
                 "message": "Rule %d registered: %s" % (len(self.rules), op.text)}
+
+    def delete_rule(self, op):
+        if not 1 <= op.index <= len(self.rules):
+            raise RuleError("Rule %d does not exist (there are %d rules)." % (
+                op.index, len(self.rules)))
+        removed = self.rules.pop(op.index - 1)
+        self._save()
+        return {"deleted": removed.text,
+                "message": "Rule %d deleted: %s" % (op.index, removed.text)}
 
     def query(self, op):
         if op.device is None:

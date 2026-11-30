@@ -81,6 +81,7 @@ Input is a single line, **case-insensitive**.
 | **Mutate** | `(set\|simulate) <room> <device> (to\|as) <expr>` | `simulate kitchen temp as 25C + 5C` |
 | **Rule** | `when <expr> then set <room> <device> (to\|as) <expr>` | `when kitchen temp >= 30C then set kitchen alarm to on` |
 | **Query** | `what is status of <room>?` · `what is <room> <device> [in <unit>]?` | `what is kitchen temp in fahrenheit?` |
+| **Delete** | `delete rule <n>` (n as numbered by `show rules`) | `delete rule 2` |
 | **Show** | `show (devices\|rules\|symbol table)` | `show symbol table` |
 
 **Literals:** `20C` `80F` (temperature) · `10m` `30s` (time) · `on` `off` `true` `false` (boolean)

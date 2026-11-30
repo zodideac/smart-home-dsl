@@ -136,3 +136,36 @@ class RejectedInputTests(PipelineCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RuleManagementTests(PipelineCase):
+    def test_duplicate_rule_is_rejected(self):
+        self.setup_kitchen()
+        self.assertTrue(self.say(RULE_HOT)["ok"])
+        r = self.say(RULE_HOT)
+        self.assertFalse(r["ok"])
+        self.assertEqual(r["error_type"], "Rule Error")
+        self.assertEqual(len(self.env.rules), 1)
+
+    def test_delete_rule_removes_it_and_stops_firing(self):
+        self.setup_kitchen()
+        self.say(RULE_HOT)
+        r = self.say("delete rule 1")
+        self.assertTrue(r["ok"])
+        self.assertEqual(self.env.rules, [])
+        self.say("simulate kitchen temp as 40C")
+        self.assertEqual(self.say("what is kitchen fan")["value"], "off")
+
+    def test_delete_renumbers_remaining_rules(self):
+        self.setup_kitchen()
+        self.say(RULE_HOT)
+        self.say("when kitchen temp > 90F then set kitchen alarm to on")
+        self.say("delete rule 1")
+        self.assertEqual(len(self.env.rules), 1)
+        self.assertIn("alarm", self.env.rules[0].text)
+
+    def test_delete_unknown_rule_is_rejected(self):
+        for line in ("delete rule 1", "delete rule 0"):
+            r = self.say(line)
+            self.assertFalse(r["ok"])
+            self.assertEqual(r["error_type"], "Rule Error")
