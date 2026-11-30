@@ -26,7 +26,7 @@ It is a course project for **Principles of Programming Languages (PPL)**, so the
 - **A real grammar**: `Domus.g4`, with recursive rules for device lists and expressions
 - **A real AST**: a visitor turns the parse tree into `Op` command objects
 - **A real type system**: dimensional checking (`Temp` vs `Time` vs `Bool`), hardware mutability, scoped symbol table
-- **Reactive rules**: `when` rules fire automatically when a simulated sensor changes
+- **Reactive rules**: `when` rules fire automatically, once, when a simulated sensor makes their condition become true (edge-triggered)
 - **Implicit unit coercion**: `F → C`, `m → s`, done for you
 
 ---
