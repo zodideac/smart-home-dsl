@@ -169,3 +169,39 @@ class RuleManagementTests(PipelineCase):
             r = self.say(line)
             self.assertFalse(r["ok"])
             self.assertEqual(r["error_type"], "Rule Error")
+
+
+class SyntaxErrorDetailTests(PipelineCase):
+    def test_reports_position_offending_text_and_expectation(self):
+        r = self.say("show everything")
+        self.assertEqual((r["line"], r["column"], r["offending"]), (1, 6, "everything"))
+        self.assertIn("'devices'", r["expected"])
+        self.assertIn("column 6", r["explanation"])
+        self.assertEqual(r["input"], "show everything")
+
+    def test_missing_token_and_early_end(self):
+        r = self.say("set kitchen fan")
+        self.assertIsNone(r["offending"])
+        self.assertEqual(r["expected"], ["'as'", "'to'"])
+        self.assertIn("ended too early", r["explanation"])
+
+    def test_stray_character_is_a_lexer_error(self):
+        r = self.say("set kitchen fan to on!")
+        self.assertEqual(r["offending"], "!")
+        self.assertIn("unrecognised character", r["explanation"])
+
+    def test_hint_for_space_before_unit(self):
+        self.assertIn("no space", self.say("define sensor x in room1 as 20 C")["hint"])
+
+    def test_hint_for_bad_unit(self):
+        self.assertIn("C or F", self.say("define sensor t in k as 20X")["hint"])
+
+    def test_hint_for_reserved_word_as_name(self):
+        self.assertIn("reserved word", self.say("define sensor set in k as 1C")["hint"])
+
+    def test_no_misleading_reserved_word_hint_in_expressions(self):
+        self.assertIsNone(self.say("when kitchen temp > then set a b to on")["hint"])
+
+    def test_empty_input(self):
+        r = self.say("")
+        self.assertEqual(r["explanation"].split()[0:2], ["nothing", "was"])

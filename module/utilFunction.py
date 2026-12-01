@@ -32,6 +32,19 @@ class DomusError(Exception):
 class DomusSyntaxError(DomusError):
     label = "Syntax Error"       # raised at Stage 3 (parser / lexer)
 
+    def __init__(self, message, line=1, column=1, offending=None, expected=(), hint=None):
+        super().__init__(message)
+        self.line = line
+        self.column = column          # 1-based
+        self.offending = offending    # the text the parser choked on, or None
+        self.expected = list(expected)  # human-readable alternatives
+        self.hint = hint
+        self.explanation = message
+
+    def with_explanation(self, text):
+        self.explanation = text
+        return self
+
 
 class DomusTypeError(DomusError):
     label = "Type Error"
