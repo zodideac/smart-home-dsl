@@ -12,9 +12,15 @@ def identifier(text):
 def canonical(text, rooms):
     text = text.lower().strip()
     text = re.sub(r'"([a-z_][a-z0-9_ ]*)"', lambda m: "_".join(m[1].split()), text)
+    # A valid two-token device reference wins over a room with the same words.
+    if text.split(" ", 1)[0] in {"define", "simulate", "set", "when", "what", "show", "delete"}:
+        return text
     for room in sorted(rooms, key=len, reverse=True):
         if "_" in room:
-            text = re.sub(r"\b" + re.escape(room.replace("_", " ")) + r"\b", room, text)
+            phrase = re.escape(room.replace("_", " "))
+            text = re.sub(r"\b" + phrase + r"(?=\s+\w+)", room, text)
+            if text == "check " + room.replace("_", " "):
+                text = "check " + room
     for pattern, replacement in (
         (r"turn (on|off) (\w+) (\w+)", r"set \2 \3 to \1"),
         (r"make (\w+) (\w+) (.+)", r"simulate \1 \2 to \3"),
