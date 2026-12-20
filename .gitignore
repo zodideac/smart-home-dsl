@@ -698,3 +698,5 @@ skills/awesome-llvm-security-main/awesome-llvm-security-main/.claude/skills/llvm
 skills/awesome-llvm-security-main/awesome-llvm-security-main/.claude/skills/dynamic-instrumentation/SKILL.md
 skills/awesome-llvm-security-main/awesome-llvm-security-main/.claude/skills/compiler-development/SKILL.md
 skills/awesome-llvm-security-main/awesome-llvm-security-main/.claude/skills/binary-lifting/SKILL.md
+
+.venv/
