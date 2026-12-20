@@ -1,0 +1,35 @@
+"""Small UI aliases while the shared normalizer is under development."""
+import re
+
+
+def identifier(text):
+    name = "_".join(text.lower().split())
+    if not re.fullmatch(r"[a-z_][a-z0-9_]*", name):
+        raise ValueError("Use letters, numbers and spaces. Start with a letter or underscore.")
+    return name
+
+
+def canonical(text, rooms):
+    text = text.lower().strip()
+    text = re.sub(r'"([a-z_][a-z0-9_ ]*)"', lambda m: "_".join(m[1].split()), text)
+    for room in sorted(rooms, key=len, reverse=True):
+        if "_" in room:
+            text = re.sub(r"\b" + re.escape(room.replace("_", " ")) + r"\b", room, text)
+    for pattern, replacement in (
+        (r"turn (on|off) (\w+) (\w+)", r"set \2 \3 to \1"),
+        (r"make (\w+) (\w+) (.+)", r"simulate \1 \2 to \3"),
+        (r"add sensor (\w+) in ([\w ]+) at (.+)", r"define sensor \1 in \2 as \3"),
+        (r"add ([\w, ]+) in ([\w ]+)", r"define actuator \1 in \2 as off"),
+        (r"if (.+) turn (on|off) (\w+) (\w+)", r"when \1 then set \3 \4 to \2"),
+        (r"how hot is (.+?)\??", r"what is \1?"),
+        (r"check (\w+)", r"what is status of \1?"),
+        (r"list (rules|devices)", r"show \1"),
+    ):
+        if match := re.fullmatch(pattern, text):
+            text = match.expand(replacement)
+            if text.startswith("define "):
+                start, room = text.split(" in ", 1)
+                room, value = room.rsplit(" as ", 1)
+                text = f"{start} in {'_'.join(room.split())} as {value}"
+            break
+    return text
