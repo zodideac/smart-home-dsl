@@ -2,6 +2,7 @@
 import streamlit as st
 
 from controller.getResponseForUser import get_default_env
+from ui.export import export_view
 from ui.chat import chat, feedback, inspector
 from ui.home import dashboard
 from ui.rules import automation, simulation
@@ -11,7 +12,8 @@ st.set_page_config(page_title="DOMUS Studio", page_icon="🏠", layout="wide")
 if "studio" not in st.session_state:
     st.session_state.studio = Studio(get_default_env())
 studio = st.session_state.studio
-views = {"Dashboard": dashboard, "Automation": automation, "What-If": simulation, "Chat": chat}
+views = {"Dashboard": dashboard, "Automation": automation, "What-If": simulation, "Chat": chat,
+         "Export": export_view}
 
 
 def send(command):
