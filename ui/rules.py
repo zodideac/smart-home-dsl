@@ -80,7 +80,8 @@ def simulation(studio, send):
         st.success(f'{event["target"]} would switch to {event["value"]}.')
     if not reply["triggered"]:
         st.write("No rules would fire.")
-    st.table([{"Device": display(f"{r} {n}"), "Preview": d["value"]}
+    saved = studio.env.snapshot()["rooms"]
+    st.table([{"Device": display(f"{r} {n}"), "Saved": saved[r][n]["value"], "Preview": d["value"]}
               for r, items in trial["rooms"].items() for n, d in items.items()])
     if st.button("Apply reading", type="primary"):
         send(command)

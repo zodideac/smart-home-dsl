@@ -15,8 +15,7 @@ def dashboard(studio, send):
         for name, count in [("Rooms", len(rooms)), ("Devices", len(devices)),
                             ("Sensors", sum(d["kind"] == "sensor" for d in devices)),
                             ("Rules", len(snapshot["rules"]))]:
-            st.metric(name, count, width="stretch")
-    st.divider()
+            st.metric(name, count, border=True, width="stretch")
     if not rooms:
         st.subheader("Create your first room")
         st.write("Start with a temperature sensor. Add a fan next to try an automation.")
@@ -27,9 +26,15 @@ def dashboard(studio, send):
             st.markdown(f"#### :material/home: {label(room)}")
             for name, d in items.items():
                 with st.container(horizontal=True, vertical_alignment="center"):
-                    st.write(f"**{label(name)}**")
+                    st.markdown(f"**{label(name)}**", width="stretch")
                     st.caption(d["kind"].capitalize())
-                    st.write(d["value"].upper() if d["type"] == "Bool" else d["value"])
+                    if d["type"] == "Bool":
+                        st.badge(d["value"].upper(), color="green" if d["value"] == "on" else "gray")
+                    else:
+                        value = d["value"]
+                        if d["type"] == "Temp":
+                            value = value[:-1] + " °C"
+                        st.write(f"**{value}**")
                     if d["kind"] == "actuator" and d["type"] == "Bool":
                         target = "off" if d["value"] == "on" else "on"
                         if st.button(f"Turn {target}", key=f"power:{room}:{name}"):
@@ -58,6 +63,9 @@ def create_device(rooms, send):
     else:
         value = st.selectbox("Initial state", ["off", "on"])
     if st.button("Add device", type="primary", key="create"):
+        if not room.strip() or not name.strip():
+            st.warning("Enter a room and a device name.")
+            return
         try:
             room, name = identifier(room), identifier(name)
         except ValueError as error:
