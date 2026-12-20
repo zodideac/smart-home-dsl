@@ -3,7 +3,7 @@ grammar Domus;
 // ===================== PARSER RULES =====================
 program : sentence EOF ;
 
-sentence : declareStmt | mutateStmt | ruleStmt | queryStmt | showStmt ;
+sentence : declareStmt | mutateStmt | ruleStmt | queryStmt | showStmt | deleteStmt ;
 
 declareStmt : DEFINE qualifier idList IN room=ID AS expr ;
 qualifier : SENSOR | ACTUATOR ;
@@ -22,6 +22,9 @@ queryStmt: WHAT IS STATUS OF room=ID QUESTIONMARK?                  # queryRoomS
 unitTarget: CELSIUS | FAHRENHEIT | SECONDS | MINUTES ;
 
 showStmt: SHOW (DEVICES | RULES | SYMBOL TABLE) ;
+
+// `delete rule 2` removes the 2nd rule, as numbered by `show rules`.
+deleteStmt: DELETE RULE INT ;
 
 expr: left=term compOp right=term                              # compExpr
     | term                                                     # singleTerm
@@ -59,6 +62,8 @@ OF          : 'of' ;
 SHOW        : 'show' ;
 DEVICES     : 'devices' ;
 RULES       : 'rules' ;
+DELETE      : 'delete' ;
+RULE        : 'rule' ;
 SYMBOL      : 'symbol' ;
 TABLE       : 'table' ;
 CELSIUS     : 'celsius' ;
@@ -73,6 +78,7 @@ FALSE       : 'false' ;
 TEMP_LIT    : '-'? [0-9]+ ('.' [0-9]+)? [CFcf] ;
 TIME_LIT    : [0-9]+ ('.' [0-9]+)? [smSM] ;
 
+INT         : [0-9]+ ;
 GT          : '>' ;
 LT          : '<' ;
 GTE         : '>=' ;

@@ -187,6 +187,17 @@ class RuleOp(Op):
                    expr_from_dict(d["expr"]))
 
 
+class DeleteRuleOp(Op):
+    """delete rule <n>  (n is 1-based, as listed by `show rules`)"""
+
+    def __init__(self, index):
+        super().__init__()
+        self.index = index
+
+    def _run(self, env):
+        return env.delete_rule(self)
+
+
 class QueryOp(Op):
     """device=None -> status of the whole room; otherwise one device value."""
 

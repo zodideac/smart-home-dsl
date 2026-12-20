@@ -7,7 +7,7 @@ Every Op hands itself to the matching Environment method, which
   2. checks hardware mutability          (set vs simulate  -> MutabilityError)
   3. statically type-checks expressions  (Temp/Time/Bool   -> DomusTypeError)
   4. coerces units (F->C, m->s) and mutates state
-  5. re-evaluates `when` rules after a `simulate`
+  5. after a `simulate`, fires `when` rules whose condition just became true (edge-triggered)
   6. persists via Database and returns a dict for the chat bubble.
 
 All checks run BEFORE any state is touched, so a rejected command changes nothing.
@@ -32,6 +32,19 @@ class DomusError(Exception):
 class DomusSyntaxError(DomusError):
     label = "Syntax Error"       # raised at Stage 3 (parser / lexer)
 
+    def __init__(self, message, line=1, column=1, offending=None, expected=(), hint=None):
+        super().__init__(message)
+        self.line = line
+        self.column = column          # 1-based
+        self.offending = offending    # the text the parser choked on, or None
+        self.expected = list(expected)  # human-readable alternatives
+        self.hint = hint
+        self.explanation = message
+
+    def with_explanation(self, text):
+        self.explanation = text
+        return self
+
 
 class DomusTypeError(DomusError):
     label = "Type Error"
@@ -43,6 +56,10 @@ class MutabilityError(DomusError):
 
 class ScopeError(DomusError):
     label = "Scope Error"
+
+
+class RuleError(DomusError):
+    label = "Rule Error"
 
 
 # --------------------------------------------------------------------- devices
@@ -75,6 +92,10 @@ class Environment:
                    for name, d in devices.items()}
             for room, devices in state["rooms"].items()}
         self.rules = [RuleOp.from_state(r) for r in state["rules"]]
+        # Edge-trigger latches, parallel to self.rules: was the condition true
+        # at the last evaluation? Not persisted; recomputed from current values
+        # so that reloading a saved house never re-fires anything.
+        self._latched = [bool(self.evaluate(r.cond)) for r in self.rules]
 
     # ---- symbol table -------------------------------------------------------
     def lookup(self, room, device):
@@ -165,10 +186,26 @@ class Environment:
         if vtype != dev.dtype:
             raise DomusTypeError("%s.%s holds %s, but the rule sets it to %s." % (
                 op.room, op.device, TYPE_NAMES[dev.dtype], TYPE_NAMES[vtype]))
+        if any(r.to_state() == op.to_state() for r in self.rules):
+            raise RuleError("That rule is already registered (rule %d)." % (
+                next(i for i, r in enumerate(self.rules, 1) if r.to_state() == op.to_state())))
         self.rules.append(op)
+        # Registering never fires; a rule that is already true waits for its
+        # next false -> true transition.
+        self._latched.append(bool(self.evaluate(op.cond)))
         self._save()
         return {"rule": op.text, "index": len(self.rules),
                 "message": "Rule %d registered: %s" % (len(self.rules), op.text)}
+
+    def delete_rule(self, op):
+        if not 1 <= op.index <= len(self.rules):
+            raise RuleError("Rule %d does not exist (there are %d rules)." % (
+                op.index, len(self.rules)))
+        removed = self.rules.pop(op.index - 1)
+        self._latched.pop(op.index - 1)
+        self._save()
+        return {"deleted": removed.text,
+                "message": "Rule %d deleted: %s" % (op.index, removed.text)}
 
     def query(self, op):
         if op.device is None:
@@ -209,10 +246,15 @@ class Environment:
                 "value": format_value(dev.dtype, dev.value)}
 
     def _fire_rules(self):
-        """Level-triggered: every rule whose condition is true runs, in order."""
+        """Edge-triggered: a rule runs only when its condition goes false -> true
+        since the last evaluation. Rules are checked once, in registration order,
+        and later rules see the effects of earlier ones."""
         fired = []
-        for rule in self.rules:
-            if not self.evaluate(rule.cond):
+        for i, rule in enumerate(self.rules):
+            now = bool(self.evaluate(rule.cond))
+            rising = now and not self._latched[i]
+            self._latched[i] = now
+            if not rising:
                 continue
             dev = self.rooms[rule.room][rule.device]
             new = self.evaluate(rule.expr)

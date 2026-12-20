@@ -11,7 +11,7 @@ import unittest
 
 from _paths import ROOT  # noqa: F401  (puts project root on sys.path)
 
-from module.ASTUtils import (BinExpr, BoolLit, DeclareOp, DeviceRef, MutateOp,
+from module.ASTUtils import (DeleteRuleOp, BinExpr, BoolLit, DeclareOp, DeviceRef, MutateOp,
                              QueryOp, RuleOp, ShowOp, UnitLit)
 from module.Database import Database
 from module.utilFunction import (DomusTypeError, Environment, MutabilityError,
@@ -254,6 +254,59 @@ class ReactiveEvaluationTests(unittest.TestCase):
         self.assertEqual(value(env, "kitchen", "alarm"), "off")
         run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(30, "C")))
         self.assertEqual(value(env, "kitchen", "alarm"), "on")
+
+    def test_rule_fires_once_per_rising_edge(self):
+        env = kitchen_env()
+        run(env, hot_rule())
+        first = run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(30, "C")))
+        self.assertEqual(len(first["triggered"]), 1)
+        # still hot: no new edge, so the manual override below must survive
+        run(env, MutateOp("set", "kitchen", "fan", BoolLit(False)))
+        again = run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(35, "C")))
+        self.assertEqual(again["triggered"], [])
+        self.assertEqual(value(env, "kitchen", "fan"), "off")
+
+    def test_rule_rearms_after_condition_goes_false(self):
+        env = kitchen_env()
+        run(env, hot_rule())
+        run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(30, "C")))
+        run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(20, "C")))
+        run(env, MutateOp("set", "kitchen", "fan", BoolLit(False)))
+        result = run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(30, "C")))
+        self.assertEqual(len(result["triggered"]), 1)
+        self.assertEqual(value(env, "kitchen", "fan"), "on")
+
+    def test_rule_registered_while_true_waits_for_next_edge(self):
+        env = kitchen_env()
+        run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(40, "C")))
+        run(env, hot_rule())
+        stay = run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(41, "C")))
+        self.assertEqual(stay["triggered"], [])
+        run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(20, "C")))
+        edge = run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(40, "C")))
+        self.assertEqual(len(edge["triggered"]), 1)
+
+    def test_deleting_a_rule_keeps_other_latches_aligned(self):
+        env = kitchen_env()
+        run(env, hot_rule())
+        run(env, hot_rule(op=">=", device="alarm"))
+        run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(30, "C")))   # both latched true
+        env.delete_rule(DeleteRuleOp(1))
+        stay = run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(31, "C")))
+        self.assertEqual(stay["triggered"], [])
+
+    def test_reloading_saved_state_does_not_refire(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "s.json")
+            env = Environment(Database(path))
+            for op in (DeclareOp("sensor", ["temp"], "kitchen", UnitLit(20, "C")),
+                       DeclareOp("actuator", ["fan"], "kitchen", BoolLit(False)),
+                       hot_rule(),
+                       MutateOp("simulate", "kitchen", "temp", UnitLit(30, "C"))):
+                run(env, op)
+            env2 = Environment(Database(path))
+            again = run(env2, MutateOp("simulate", "kitchen", "temp", UnitLit(31, "C")))
+            self.assertEqual(again["triggered"], [])
 
     def test_set_never_evaluates_rules(self):
         env = kitchen_env()

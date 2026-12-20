@@ -33,8 +33,12 @@ def render_reply(reply):
             st.caption("⚡ %s → %s = %s" % (t["rule"], t["target"], t["value"]))
         return
     if reply["stage"] == "syntax":
-        st.warning(reply["message"])
-        st.caption("Parser said: " + reply["detail"])
+        st.warning("**Syntax error:** " + reply["explanation"])
+        if reply["input"].strip():
+            st.code(reply["input"] + "\n" + " " * (reply["column"] - 1) + "^", language=None)
+        if reply.get("hint"):
+            st.info("💡 " + reply["hint"])
+        st.caption(reply["message"])
     else:
         st.error("**%s** — %s" % (reply["error_type"], reply["message"]))
         if reply.get("detail"):
