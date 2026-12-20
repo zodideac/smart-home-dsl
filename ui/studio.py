@@ -1,11 +1,25 @@
 """Compatibility layer for the current mutable DOMUS controller."""
 from copy import deepcopy
+from threading import RLock
+from functools import wraps
 from dataclasses import dataclass, field
 
 from controller.getResponseForUser import build_ast, parse, get_response_for_user
 from module.Database import Database
 from module.utilFunction import DomusError, Environment
 from ui.language import canonical
+
+
+# Streamlit shares the v1 environment across sessions in this process.
+_lock = RLock()
+
+
+def synchronized(method):
+    @wraps(method)
+    def call(*args, **kwargs):
+        with _lock:
+            return method(*args, **kwargs)
+    return call
 
 
 def detached(env):
@@ -59,6 +73,7 @@ class Studio:
     history: list = field(default_factory=list)
     log: list = field(default_factory=list)
 
+    @synchronized
     def preview(self, command):
         trial = detached(self.env)
         reply = get_response_for_user(command, trial)
@@ -72,6 +87,7 @@ class Studio:
         self.env.rules = candidate.rules
         self.env._latched = candidate._latched
 
+    @synchronized
     def run(self, raw):
         command = canonical(raw, self.env.rooms)
         trial = detached(self.env)
@@ -79,15 +95,22 @@ class Studio:
         reply = get_response_for_user(command, trial)
         changes = diff(before, fields(trial))
         if reply["ok"] and (changes or trial._latched != self.env._latched):
+            if self.history and before != self.history[-1][1]:
+                self.history.clear()
             old = detached(self.env)
-            self.commit(trial)
-            self.history.append((old, fields(self.env)))
-            self.history = self.history[-30:]
+            try:
+                self.commit(trial)
+            except OSError:
+                reply = {"ok": False, "stage": "storage", "message": "Could not save the change. Check file permissions."}
+            else:
+                self.history.append((old, fields(self.env)))
+                self.history = self.history[-30:]
         debug = inspect_command(command, self.env)
         debug.update(command=command, changes=changes if reply["ok"] else {})
         self.log.append((raw, reply, debug))
         return reply
 
+    @synchronized
     def undo(self):
         old, expected = self.history[-1]
         if fields(self.env) != expected:
@@ -99,6 +122,7 @@ class Studio:
                          {"changes": diff(expected, fields(old))}))
         return "Restored the previous home."
 
+    @synchronized
     def reset(self):
         self.commit(Environment())
         self.log.clear()

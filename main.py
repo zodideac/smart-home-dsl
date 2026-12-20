@@ -29,16 +29,23 @@ with st.sidebar:
     page = st.radio("Workspace", list(views), label_visibility="collapsed")
     st.divider()
     if st.button("Undo", icon=":material/undo:", disabled=not studio.history, width="stretch"):
-        st.toast(studio.undo())
-        st.rerun()
+        try:
+            st.toast(studio.undo())
+            st.rerun()
+        except OSError:
+            st.error("Unable to save. Check file permissions.")
     inspect = st.toggle("Inspector Mode")
     with st.expander("Reset home"):
         st.caption("This clears all rooms, rules and your session history.")
         if st.checkbox("I understand"):
             if st.button("Reset everything"):
-                studio.reset()
-                st.session_state.clear()
-                st.rerun()
+                try:
+                    studio.reset()
+                except OSError:
+                    st.error("Reset failed. Check file permissions.")
+                else:
+                    st.session_state.clear()
+                    st.rerun()
 
 st.title("House overview" if page == "Dashboard" else page)
 if "notice" in st.session_state:
