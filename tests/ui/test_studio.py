@@ -53,6 +53,27 @@ class StudioTests(unittest.TestCase):
         self.home.run("???")
         self.assertNotIn("ast", self.home.log[-1][2])
 
+    def test_shared_home_never_undoes_another_sessions_work(self):
+        other = Studio(self.home.env)
+        other.run("add light in kitchen")
+        self.home.run("turn on kitchen light")
+        self.home.undo()
+        self.assertFalse(self.home.history)
+        self.assertFalse(self.home.env.lookup("kitchen", "light").value)
+
+    def test_storage_error_does_not_change_home(self):
+        before = self.home.env.snapshot()
+        with patch.object(Database, "save", side_effect=OSError):
+            self.assertFalse(self.home.run("turn on living room fan")["ok"])
+        self.assertEqual(before, self.home.env.snapshot())
+        self.assertEqual(len(self.home.history), 3)
+
+    def test_two_word_room_does_not_break_existing_dsl(self):
+        self.home.run("define actuator room in living as off")
+        self.assertTrue(self.home.run("set living room to on")["ok"])
+        self.assertTrue(self.home.env.lookup("living", "room").value)
+        self.assertTrue(self.home.run('what is "living room" fan?')["ok"])
+
     def test_export_round_trip_and_unsupported_rule(self):
         data = automations(self.home.env)
         self.assertEqual(json.loads(json.dumps(data)), yaml.safe_load(yaml.safe_dump(data)))
@@ -90,6 +111,15 @@ class VisualTests(unittest.TestCase):
         self.page("Automation")
         self.click("Save rule")
         self.assertEqual(len(self.env.rules), 1)
+
+    def test_invalid_form_and_prompt_rerun(self):
+        self.click("Add device")
+        self.assertTrue(self.app.warning)
+        self.assertFalse(self.env.rooms)
+        self.page("Chat")
+        self.click("Show devices")
+        self.app.run()
+        self.assertEqual(len(self.app.chat_message), 2)
 
     def test_visual_flow(self):
         self.build()
