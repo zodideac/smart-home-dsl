@@ -12,6 +12,7 @@ from module.Database import Database
 from module.utilFunction import Environment
 from ui.export import automations
 from ui.studio import Studio
+from ui.language import shared
 
 
 class StudioTests(unittest.TestCase):
@@ -23,6 +24,35 @@ class StudioTests(unittest.TestCase):
         for text in ("add sensor temp in living room at 20C", "add fan in living room",
                      "if living room temp > 80F turn on living room fan"):
             self.assertTrue(self.home.run(text)["ok"], text)
+
+    def test_confirmed_removal_checks_selection_and_supports_undo(self):
+        before = self.home.env.snapshot()
+        self.assertFalse(self.home.remove_rule(1, "outdated rule")["ok"])
+        self.assertEqual(self.home.env.snapshot(), before)
+        self.assertTrue(self.home.remove_rule(1, before["rules"][0])["ok"])
+        self.assertFalse(self.home.env.rules)
+        self.home.undo()
+        self.assertEqual(self.home.env.snapshot(), before)
+
+    def test_casual_input_and_inspector(self):
+        raw = "Turn on living room fan"
+        reply = self.home.run(raw)
+        self.assertTrue(reply["ok"], reply)
+        _, _, trace = self.home.log[-1]
+        self.assertIn("living_room.fan", trace["scope"])
+        self.assertIn("living_room.fan", trace["changes"])
+        if shared:
+            self.assertEqual(reply["debug"]["raw_input"], raw)
+            self.assertTrue(reply["debug"]["normalized"])
+            self.assertEqual(reply["debug"]["pattern"], "mutate")
+
+    @unittest.skipUnless(shared, "Quoted reserved words require Task B")
+    def test_reserved_name_in_chat(self):
+        for command in ('define actuator "on" in kitchen as off', 'set kitchen "on" to on'):
+            reply = self.home.run(command)
+            self.assertTrue(reply["ok"], reply)
+            self.assertEqual(reply["debug"]["raw_input"], command)
+        self.assertTrue(self.home.env.lookup("kitchen", "on").value)
 
     def test_preview_does_not_write_or_consume_a_trigger(self):
         before = self.path.read_bytes()
@@ -120,6 +150,28 @@ class VisualTests(unittest.TestCase):
         self.click("Show devices")
         self.app.run()
         self.assertEqual(len(self.app.chat_message), 2)
+
+    def test_multiword_form_names_through_rule_and_preview(self):
+        app = self.app
+        app.text_input[0].set_value("Living Room").run()
+        app.text_input(key="name:Temperature").set_value("Air Temp").run()
+        self.click("Add device")
+        next(w for w in app.selectbox if w.label == "Room").select("living_room").run()
+        next(w for w in app.selectbox if w.label == "Device template").select("Fan").run()
+        name = "on" if shared else "ceiling_fan"
+        app.text_input(key="name:Fan").set_value(name).run()
+        self.click("Add device")
+        self.click("Turn on")
+        self.assertTrue(self.env.lookup("living_room", name).value)
+        self.click("Turn off")
+        self.page("Automation")
+        self.click("Save rule")
+        self.assertEqual(len(self.env.rules), 1)
+        self.page("What-If")
+        app.slider[0].set_value(30.).run()
+        self.assertFalse(self.env.lookup("living_room", name).value)
+        self.click("Apply reading")
+        self.assertTrue(self.env.lookup("living_room", name).value)
 
     def test_visual_flow(self):
         self.build()

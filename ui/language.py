@@ -1,8 +1,24 @@
-"""Small UI aliases while the shared normalizer is under development."""
+"""Form identifiers and legacy aliases for controllers without Task B."""
 import re
+
+try:
+    import controller.normalizer as shared
+except ModuleNotFoundError as exc:
+    if exc.name != "controller.normalizer":
+        raise
+    shared = None
+
+
+def display_name(name):
+    return shared.display_name(name) if shared else name.replace("_", " ").capitalize()
 
 
 def identifier(text):
+    if shared:
+        name = shared.canonical_name(text)
+        if not shared.is_valid_name(name):
+            raise ValueError("Use a name starting with a letter or underscore.")
+        return shared.to_dsl_name(name)
     name = "_".join(text.lower().split())
     if not re.fullmatch(r"[a-z_][a-z0-9_]*", name):
         raise ValueError("Use letters, numbers and spaces. Start with a letter or underscore.")
@@ -10,6 +26,9 @@ def identifier(text):
 
 
 def canonical(text, rooms):
+    # Task B needs the untouched input for quoted names, coaching and debug.
+    if shared:
+        return text
     text = text.lower().strip()
     text = re.sub(r'"([a-z_][a-z0-9_ ]*)"', lambda m: "_".join(m[1].split()), text)
     # A valid two-token device reference wins over a room with the same words.

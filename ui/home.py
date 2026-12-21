@@ -1,10 +1,6 @@
 import streamlit as st
 
-from ui.language import identifier
-
-
-def label(name):
-    return name.replace("_", " ").capitalize()
+from ui.language import display_name, identifier
 
 
 def dashboard(studio, send):
@@ -23,10 +19,10 @@ def dashboard(studio, send):
         st.subheader("Your rooms")
     for room, items in rooms.items():
         with st.container(border=True):
-            st.markdown(f"#### :material/home: {label(room)}")
+            st.markdown(f"#### :material/home: {display_name(room)}")
             for name, d in items.items():
                 with st.container(horizontal=True, vertical_alignment="center"):
-                    st.markdown(f"**{label(name)}**", width="stretch")
+                    st.markdown(f"**{display_name(name)}**", width="stretch")
                     st.caption(d["kind"].capitalize())
                     if d["type"] == "Bool":
                         st.badge(d["value"].upper(), color="green" if d["value"] == "on" else "gray")
@@ -38,7 +34,7 @@ def dashboard(studio, send):
                     if d["kind"] == "actuator" and d["type"] == "Bool":
                         target = "off" if d["value"] == "on" else "on"
                         if st.button(f"Turn {target}", key=f"power:{room}:{name}"):
-                            send(f"set {room} {name} to {target}")
+                            send(f"set {identifier(room)} {identifier(name)} to {target}")
     with st.expander("Add device", expanded=not rooms):
         create_device(rooms, send)
     if studio.log:
@@ -48,7 +44,8 @@ def dashboard(studio, send):
 
 
 def create_device(rooms, send):
-    choice = st.selectbox("Room", [*rooms, "+ New room"], format_func=label)
+    choice = st.selectbox("Room", [*rooms, "+ New room"],
+                          format_func=lambda item: item if item == "+ New room" else display_name(item))
     room = st.text_input("New room name", placeholder="Kitchen") if choice == "+ New room" else choice
     template = st.selectbox("Device template", ["Temperature", "Timer", "Motion", "Fan", "Light", "Alarm", "Switch"])
     actuator = template in ("Fan", "Light", "Alarm", "Switch")

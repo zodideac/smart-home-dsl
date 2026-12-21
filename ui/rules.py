@@ -1,6 +1,6 @@
 import streamlit as st
 
-from ui.home import label
+from ui.language import display_name, identifier
 
 
 def options(rooms, kind, dtype=None):
@@ -9,7 +9,12 @@ def options(rooms, kind, dtype=None):
 
 
 def display(key):
-    return " / ".join(map(label, key.split()))
+    return " / ".join(map(display_name, key.split()))
+
+
+def reference(key):
+    # Keep internal keys unquoted for lookups. Quote each name only at submission.
+    return " ".join(map(identifier, key.split()))
 
 
 def automation(studio, send):
@@ -40,7 +45,7 @@ def automation(studio, send):
             state = st.selectbox("Turn device", ["on", "off"])
             st.info(f"When {display(source)} becomes {op} {value}, turn {display(target)} {state}.")
             if st.button("Save rule", type="primary"):
-                send(f"when {source} {op} {value} then set {target} to {state}")
+                send(f"when {reference(source)} {op} {value} then set {reference(target)} to {state}")
     st.subheader("Saved rules")
     if not snapshot["rules"]:
         st.caption("No rules yet.")
@@ -49,7 +54,8 @@ def automation(studio, send):
             st.write(f"{i}. {rule}")
             if st.checkbox("Confirm removal", key=f"confirm:{i}:{rule}"):
                 if st.button("Delete rule", key=f"delete:{i}:{rule}"):
-                    send(f"delete rule {i}")
+                    st.session_state.notice = studio.remove_rule(i, rule)
+                    st.rerun()
 
 
 def simulation(studio, send):
@@ -69,7 +75,7 @@ def simulation(studio, send):
         new = st.slider(f"Preview reading ({unit})", min(low, current), max(high, current),
                         current, step=0.1, key=f"preview:{source}:{current}")
         value = f"{new:.2f}{unit}"
-    command = f"simulate {source} to {value}"
+    command = f"simulate {reference(source)} to {value}"
     reply, trial = studio.preview(command)
     if not reply["ok"]:
         st.warning(reply["message"])

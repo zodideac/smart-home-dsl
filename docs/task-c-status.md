@@ -18,6 +18,7 @@ The numbers refer to the 30 goals in the Member 3 plan. Related changes share co
 ## Handoff
 
 - Task A can replace the temporary copy and persistence adapter with the shared history and preview functions. Keep the tests for failed writes, rule latches and non-persistent preview.
-- Task B can replace the UI shortcuts with the shared normalizer. The current Inspector reconstructs the AST with the same parser and visitor. Prefer controller-provided debug data when available.
+- With Task B installed, Chat forwards raw text to the controller. Forms use its name helpers. The legacy aliases are reserved for the standalone UI. Suggestions are runnable strings. Inspector Mode retains controller debug data and supplements it with local state changes and bindings derived from the canonical command.
+- The confirmed Automation removal button uses the existing DeleteRuleOp on a detached home, with the same persistence and Undo path as other changes. Chat deletion still requires grammar support, missing in Task B commit 3cac1c9.
 - Recheck the export mapping when the shared exporter arrives. Validate entity IDs against an actual installation before deployment.
 - The five-minute script is a proposed speaking schedule. The browser walkthrough checks behavior, not presentation timing.

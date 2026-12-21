@@ -4,7 +4,8 @@ from threading import RLock
 from functools import wraps
 from dataclasses import dataclass, field
 
-from controller.getResponseForUser import build_ast, parse, get_response_for_user
+from controller.getResponseForUser import get_response_for_user
+from module.ASTUtils import DeleteRuleOp
 from module.Database import Database
 from module.utilFunction import DomusError, Environment
 from ui.language import canonical
@@ -40,6 +41,8 @@ def diff(before, after):
 
 
 def inspect_command(command, env):
+    from controller.getResponseForUser import build_ast, parse
+
     try:
         op = build_ast(parse(command))
     except DomusError as error:
@@ -91,8 +94,24 @@ class Studio:
     def run(self, raw):
         command = canonical(raw, self.env.rooms)
         trial = detached(self.env)
-        before = fields(self.env)
         reply = get_response_for_user(command, trial)
+        return self._finish(raw, command, trial, reply)
+
+    @synchronized
+    def remove_rule(self, index, expected):
+        # The new grammar omits deleteStmt. Use the existing engine operation
+        # only for a confirmed UI action, never by interpreting chat input.
+        if not 1 <= index <= len(self.env.rules) or self.env.rules[index - 1].text != expected:
+            return {"ok": False, "stage": "semantic", "message": "Rules changed. Confirm removal again."}
+        trial = detached(self.env)
+        op = DeleteRuleOp(index)
+        op.action(trial)
+        reply = dict(op.to_dict(), debug={"action": "DeleteRuleOp", "index": index})
+        title = f"Delete rule {index}"
+        return self._finish(title, title, trial, reply)
+
+    def _finish(self, raw, command, trial, reply):
+        before = fields(self.env)
         changes = diff(before, fields(trial))
         if reply["ok"] and (changes or trial._latched != self.env._latched):
             if self.history and before != self.history[-1][1]:
@@ -105,8 +124,16 @@ class Studio:
             else:
                 self.history.append((old, fields(self.env)))
                 self.history = self.history[-30:]
-        debug = inspect_command(command, self.env)
-        debug.update(command=command, changes=changes if reply["ok"] else {})
+        if reply.get("debug") is None:
+            debug = inspect_command(command, self.env)
+            debug["command"] = command
+        else:
+            debug = dict(reply["debug"])
+            # Task B returns a printable AST, not structured name bindings.
+            if "scope" not in debug and debug.get("ast_repr") and debug.get("canonical_dsl"):
+                trace = inspect_command(debug["canonical_dsl"], self.env)
+                debug["scope"] = trace.get("scope", {})
+        debug.setdefault("changes", changes if reply["ok"] else {})
         self.log.append((raw, reply, debug))
         return reply
 

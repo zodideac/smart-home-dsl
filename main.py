@@ -3,7 +3,7 @@ import streamlit as st
 
 from controller.getResponseForUser import get_default_env
 from ui.export import export_view
-from ui.chat import chat, feedback, inspector
+from ui.chat import chat, feedback, inspector, suggestions
 from ui.home import dashboard
 from ui.rules import automation, simulation
 from ui.studio import Studio
@@ -34,7 +34,7 @@ with st.sidebar:
             st.rerun()
         except OSError:
             st.error("Unable to save. Check file permissions.")
-    inspect = st.toggle("Inspector Mode")
+    inspect = st.toggle("Inspector Mode", value=False)
     with st.expander("Reset home"):
         st.caption("This clears all rooms, rules and your session history.")
         if st.checkbox("I understand"):
@@ -47,9 +47,14 @@ with st.sidebar:
                     st.session_state.clear()
                     st.rerun()
 
+if command := st.session_state.pop("pending_command", None):
+    send(command)
+
 st.title("House overview" if page == "Dashboard" else page)
 if "notice" in st.session_state:
-    feedback(st.session_state.pop("notice"))
+    notice = st.session_state.pop("notice")
+    feedback(notice)
+    suggestions(notice, "notice:suggestions")
 views[page](studio, send)
 if inspect:
     with st.sidebar:

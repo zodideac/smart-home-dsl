@@ -6,12 +6,28 @@ def feedback(reply):
         st.write(reply["message"])
         for event in reply.get("triggered", []):
             st.success(f'{event["target"]} is now {event["value"]}.')
-    elif reply["stage"] == "syntax":
-        st.warning("I couldn't read this command. Check the names and units or use a suggested command.")
+    elif reply.get("stage") == "syntax":
+        st.warning(reply["message"] if reply.get("debug") is not None else
+                   "I couldn't read this command. Check the names and units or use a suggested command.")
         if reply.get("hint"):
             st.caption(reply["hint"])
     else:
         st.error(reply["message"])
+
+
+def queue_suggestion(key):
+    # Consume the selection once, before Streamlit redraws the page.
+    st.session_state.pending_command = st.session_state.pop(key)
+
+
+def suggestions(reply, key):
+    commands = reply.get("suggestions")
+    if not isinstance(commands, (list, tuple)):
+        return
+    choices = list(dict.fromkeys(c for c in commands if isinstance(c, str) and c.strip()))
+    if choices:
+        st.pills("Suggested commands", choices, key=key,
+                 on_change=queue_suggestion, args=(key,))
 
 
 def chat(studio, send):
@@ -25,11 +41,12 @@ def chat(studio, send):
                         "if kitchen temp > 80F turn on kitchen fan", "make kitchen temp 30C",
                         "what is kitchen temp in fahrenheit?", "check kitchen", "turn off kitchen fan"):
             st.code(example, language=None)
-    for raw, reply, _ in studio.log:
+    for index, (raw, reply, _) in enumerate(studio.log):
         with st.chat_message("user"):
             st.text(raw)
         with st.chat_message("assistant"):
             feedback(reply)
+            suggestions(reply, f"chat:{index}")
     if prompt := st.chat_input("Ask about a room or control a device"):
         send(prompt)
 
@@ -43,14 +60,18 @@ def inspector(studio):
     index = st.selectbox("Command", range(len(studio.log) - 1, -1, -1),
                          format_func=lambda i: f"{i + 1}. {studio.log[i][0]}")
     _, reply, debug = studio.log[index]
-    if "command" in debug:
-        st.code(debug["command"], language=None)
-    if "ast" in debug:
-        st.write("Abstract syntax tree")
-        st.json(debug["ast"])
+    if reply.get("debug") is not None:
+        st.json(reply["debug"])
+    else:
+        if "command" in debug:
+            st.code(debug["command"], language=None)
+        if "ast" in debug:
+            st.write("Abstract syntax tree")
+            st.json(debug["ast"])
+        if not reply["ok"]:
+            st.json(reply)
+    if "scope" in debug:
         st.write("Room bindings")
         st.json(debug["scope"])
-    if not reply["ok"]:
-        st.json(reply)
     st.write("State changes")
     st.json(debug["changes"])
