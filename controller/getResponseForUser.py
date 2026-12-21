@@ -1,14 +1,44 @@
-"""Stages 1-3 glue: chat text -> Lexer -> Parser -> AST (Visitor) -> Op.action().
+"""Stages 1-5 glue: chat text -> Normalizer -> Lexer -> Parser -> AST -> Op.action().
 
-`get_response_for_user(text)` ALWAYS returns a dict and never raises:
-    {"ok": True,  "op": "...", "message": "...", ...}              success
-    {"ok": False, "stage": "syntax",   "error_type": ..., "message": FALLBACK, "detail": ...,
-                 "explanation", "hint", "line", "column", "offending", "expected", "input"}
-    {"ok": False, "stage": "semantic", "error_type": ..., "message": ...}
+`get_response_for_user(text, env)` ALWAYS returns a dict and never raises.
+
+REPLY DICT (the contract for the UI / Task C)
+---------------------------------------------
+success:
+    {"ok": True, "op": "MutateOp", "message": str, ...op-specific keys
+        (declared / changed / value / triggered / rule / devices / rules / symbols),
+     "debug": DEBUG}
+failure:
+    {"ok": False,
+     "stage": "syntax" | "semantic" | "internal",   # where it stopped
+     "error_type": "Syntax Error" | "Scope Error" | "Type Error" | "Mutability Error" | "Internal Error",
+     "message": str,            # plain language, safe to show to a homeowner
+     "suggestions": [str],      # runnable sentences -> clickable chips (may be empty)
+     "detail": str,             # technical text (v1 UI prints it for syntax errors)
+     "debug": DEBUG}
+
+DEBUG (always has exactly these keys; unknown values are None) -> Inspector Mode
+    raw_input         what the user typed, untouched
+    canonical_dsl     the canonical sentence that was parsed (None if nothing parsed)
+    normalized        True if the normalizer had to rewrite casual English
+    pattern           normalizer pattern: add | mutate | rule | query | show (or None)
+    ast_repr          readable dump of the Op tree (None if no AST was built)
+    stage             executed | syntax | semantic | internal
+    error_type        same label as the reply (None on success)
+    error_source      "engine" (Stage 5 raised) | "normalizer" (caught before the engine) | "internal"
+    technical_message the engine's / parser's original wording (None on success)
+    parser_message    ANTLR's message for the as-typed text, when it failed to parse
+    coaching          coaching kind (not_understood, typo_verb, unknown_room, mutability, type, ...)
+
+Order of attempts (so verified v1 canonical syntax can never regress):
+    1. parse the text exactly as typed (canonical DSL)
+    2. only if that is a syntax error: normalize casual English, then parse again
 """
+import difflib
 import os
 import re
 import sys
+from types import SimpleNamespace
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 _COMPILED = os.path.join(ROOT, "parserAnalyzer", "CompiledFiles")
@@ -16,115 +46,53 @@ for _p in (ROOT, _COMPILED):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from antlr4 import CommonTokenStream, InputStream, Token  # noqa: E402
-from antlr4.error.ErrorListener import ErrorListener  # noqa: E402
-
-from DomusLexer import DomusLexer  # noqa: E402  (generated)
-from DomusParser import DomusParser  # noqa: E402  (generated)
-
-from module.ASTGeneration import ASTGeneration  # noqa: E402
+from controller.normalizer import (Coaching, Vocabulary, display_name,  # noqa: E402
+                                   normalize)
 from module.Database import Database  # noqa: E402
 from module.utilFunction import DomusError, DomusSyntaxError, Environment  # noqa: E402
 
 DEFAULT_DB_PATH = os.path.join(ROOT, "domus_state.json")
-
-FALLBACK = ("Sorry, I didn't understand that. Try something like: "
-            "`define sensor temp in kitchen as 20C`, `set kitchen fan to on`, "
-            "`what is status of kitchen?` or `show devices`.")
-
-
-# Friendly names for the token kinds that are not plain keywords.
-TOKEN_WORDS = {"ID": "a name", "TEMP_LIT": "a temperature like 20C",
-               "TIME_LIT": "a time like 10m", "INT": "a number",
-               "<EOF>": "end of the sentence", "QUESTIONMARK": "'?'"}
+SCOPE_KINDS = {"unknown_room", "unknown_device", "ambiguous"}
+DEBUG_KEYS = ("raw_input", "canonical_dsl", "normalized", "pattern", "ast_repr", "stage",
+              "error_type", "error_source", "technical_message", "parser_message", "coaching")
 
 
-def _token_word(recognizer, ttype):
-    if ttype == Token.EOF:
-        return TOKEN_WORDS["<EOF>"]
-    literal = recognizer.literalNames[ttype] if ttype < len(recognizer.literalNames) else None
-    if literal and literal != "<INVALID>":
-        return literal
-    name = recognizer.symbolicNames[ttype]
-    return TOKEN_WORDS.get(name, name)
+# ------------------------------------------------------------- ANTLR (lazy import)
+_antlr_cache = None
 
 
-def _expected_words(recognizer):
-    try:
-        types = list(recognizer.getExpectedTokens())
-    except Exception:       # lexer errors and odd recovery states have no expectation set
-        return []
-    words = []
-    for t in types:
-        w = _token_word(recognizer, t)
-        if w not in words:
-            words.append(w)
-    return words
+def _antlr():
+    global _antlr_cache
+    if _antlr_cache is None:
+        try:
+            from antlr4 import CommonTokenStream, InputStream
+            from antlr4.error.ErrorListener import ErrorListener
+            from DomusLexer import DomusLexer
+            from DomusParser import DomusParser
 
+            from module.ASTGeneration import ASTGeneration
+        except ImportError as exc:
+            raise RuntimeError("ANTLR files are missing: run `pip install -r requirements.txt` and "
+                               "`python parserAnalyzer/run.py gen`. (%s)" % exc) from exc
 
-def _hint(text, column, offending, expected, recognizer):
-    """Targeted advice for the mistakes people actually make. `column` is 0-based."""
-    rest = text[column:]
-    if offending and offending.isdigit():
-        if re.match(r"\d+(\.\d+)?\s+[a-z]\b", rest):
-            return "Write the unit right after the number, with no space (for example 20C or 10m)."
-        if re.match(r"\d+(\.\d+)?[a-z]", rest):
-            return "Temperatures use C or F and times use s or m (for example 20C, 80F, 30s, 10m)."
-    if offending and expected == ["a name"] and recognizer is not None:
-        literals = {l.strip("'") for l in recognizer.literalNames if l and l != "<INVALID>"}
-        if offending in literals:
-            return "'%s' is a reserved word and cannot be used as a room or device name." % offending
-    return None
+        class ThrowingErrorListener(ErrorListener):
+            def syntaxError(self, recognizer, offendingSymbol, line, column, msg, e):
+                raise DomusSyntaxError("line %d, column %d: %s" % (line, column + 1, msg))
 
-
-def _join(words):
-    if len(words) <= 1:
-        return "".join(words)
-    return ", ".join(words[:-1]) + " or " + words[-1]
-
-
-class ThrowingErrorListener(ErrorListener):
-    """Turns ANTLR's console errors into a DomusSyntaxError with structured detail."""
-
-    def __init__(self, text=""):
-        self.text = text
-
-    def syntaxError(self, recognizer, offendingSymbol, line, column, msg, e):
-        if offendingSymbol is not None and offendingSymbol.type == Token.EOF:
-            offending = None
-        elif offendingSymbol is not None:
-            offending = offendingSymbol.text
-        else:   # lexer error: no token, ANTLR only gives us the message
-            m = re.search(r"at: '(.*)'", msg)
-            offending = m.group(1) if m else None
-        expected = _expected_words(recognizer) if offendingSymbol is not None else []
-        if not self.text.strip():
-            what = "nothing was typed"
-        elif offending is None and offendingSymbol is not None:
-            what = "the sentence ended too early"
-        elif offending is None:
-            what = "unexpected input"
-        elif offendingSymbol is None:
-            what = "unrecognised character '%s'" % offending
-        else:
-            what = "unexpected '%s'" % offending
-        explanation = what if not self.text.strip() else "%s at column %d" % (what, column + 1)
-        if expected:
-            explanation += "; expected %s" % _join(expected)
-        raise DomusSyntaxError(
-            "line %d, column %d: %s" % (line, column + 1, msg),
-            line=line, column=column + 1, offending=offending, expected=expected,
-            hint=_hint(self.text, column, offending, expected, recognizer),
-        ).with_explanation(explanation)
+        _antlr_cache = SimpleNamespace(
+            CommonTokenStream=CommonTokenStream, InputStream=InputStream, Lexer=DomusLexer,
+            Parser=DomusParser, Visitor=ASTGeneration, Listener=ThrowingErrorListener)
+    return _antlr_cache
 
 
 def parse(text):
-    """Stage 2 + 3: tokens, then parse tree. Raises DomusSyntaxError."""
-    listener = ThrowingErrorListener(text)
-    lexer = DomusLexer(InputStream(text))
+    """Stages 2 + 3: tokens, then parse tree. Raises DomusSyntaxError."""
+    a = _antlr()
+    listener = a.Listener()
+    lexer = a.Lexer(a.InputStream(text))
     lexer.removeErrorListeners()
     lexer.addErrorListener(listener)
-    parser = DomusParser(CommonTokenStream(lexer))
+    parser = a.Parser(a.CommonTokenStream(lexer))
     parser.removeErrorListeners()
     parser.addErrorListener(listener)
     return parser.program()
@@ -132,7 +100,33 @@ def parse(text):
 
 def build_ast(tree):
     """Stage 4: parse tree -> Op."""
-    return tree.accept(ASTGeneration())
+    return tree.accept(_antlr().Visitor())
+
+
+def describe_ast(node):
+    """Readable dump of an AST for Inspector Mode (duck-typed: works for any Op/Expr)."""
+    if node is None or isinstance(node, (str, int, float, bool)):
+        return repr(node)
+    if isinstance(node, (list, tuple)):
+        return "[%s]" % ", ".join(describe_ast(x) for x in node)
+    try:
+        fields = vars(node).items()
+    except TypeError:
+        return repr(node)
+    return "%s(%s)" % (type(node).__name__, ", ".join(
+        "%s=%s" % (k, describe_ast(v)) for k, v in fields if k != "result" and not k.startswith("_")))
+
+
+# --------------------------------------------------------------------- environment
+def vocabulary_from_env(env):
+    """Read-only name snapshot for the normalizer and the coach.
+
+    TODO(Task A): when the engine moves to an immutable HomeState, only this
+    function needs to change (build the same {room: {device: (kind, dtype)}} dict).
+    """
+    return Vocabulary.of({
+        room: {name: (dev.kind, dev.dtype) for name, dev in devices.items()}
+        for room, devices in env.rooms.items()})
 
 
 _default_env = None
@@ -154,24 +148,217 @@ def reset_default_env():
     return get_default_env()
 
 
+# ------------------------------------------------------ friendly error coaching
+# Engine errors -> plain language. Dispatch is by error CLASS NAME (ScopeError /
+# MutabilityError / DomusTypeError); structure comes from the failing `op` plus the
+# house `vocab`. Two type-error shapes still need text parsing because the engine
+# exposes no structured fields yet. TODO(Task A): add fields to the errors, then
+# delete the regexes below. The original text always survives in
+# reply["debug"]["technical_message"].
+_NOUN = {"Temp": "temperature", "Time": "time", "Bool": "on/off value"}
+_VERB = {"+": "added together", "-": "subtracted"}          # everything else: compared
+
+_BINARY = re.compile(r"'(.+?)' cannot be applied to (\w+) \((.+?)\) and (\w+) \((.+?)\)\.")
+_BOOL_MATH = re.compile(r"'(.+?)' cannot be applied to Bool values")
+_WRONG_VALUE = re.compile(r"(\S+)\.(\S+) holds (\w+), but the (?:value given|rule sets it to) is (\w+)\.")
+_NOT_BOOLEAN = re.compile(r"A rule condition must be a comparison or Bool, not (\w+)\.")
+_DUPLICATE = re.compile(r"Device '(.+?)' is already declared in room '(.+?)'\.")
+
+
+def _spaced(name):
+    return name.replace("_", " ")
+
+
+def _pretty(literal):
+    """'5M' -> '5m' (time units are lower-case in the DSL)."""
+    return re.sub(r"(?<=\d)([MS])\b", lambda m: m.group(1).lower(), literal)
+
+
+def _both(room, device):
+    return "%s %s" % (display_name(room), display_name(device))
+
+
+def _sample(vocab, room, device):
+    info = vocab.info(room, device)
+    return "10m" if info and info.dtype == "time" else "30C"
+
+
+def _outcome(op):
+    return "I didn't save that rule" if type(op).__name__ == "RuleOp" else "nothing was changed"
+
+
+def _refs(expr):
+    if expr is None:
+        return
+    if hasattr(expr, "left") and hasattr(expr, "right"):
+        yield from _refs(expr.left)
+        yield from _refs(expr.right)
+    elif hasattr(expr, "room") and hasattr(expr, "device"):
+        yield (expr.room, expr.device)
+
+
+def _targets(op):
+    """Every (room, device) the command mentions, in reading order."""
+    pairs = list(_refs(getattr(op, "cond", None)))
+    if not hasattr(op, "names") and getattr(op, "room", None) is not None:
+        pairs.append((op.room, getattr(op, "device", None)))
+    return pairs + list(_refs(getattr(op, "expr", None)))
+
+
+def _scope(err, op, vocab):
+    for room, device in _targets(op):
+        if not vocab.has_room(room):
+            if not vocab.rooms:
+                return Coaching("scope", "Your house has no rooms yet. Start with: "
+                                         "add sensor temp in kitchen at 20C",
+                                ("add sensor temp in kitchen at 20C",))
+            near = difflib.get_close_matches(room, vocab.rooms, n=1, cutoff=0.75)
+            if near:
+                return Coaching("scope", 'I don\'t see a room called "%s". Did you mean "%s"?' % (
+                    _spaced(room), _spaced(near[0])), ("check %s" % _spaced(near[0]),))
+            return Coaching("scope", 'I couldn\'t find a room called "%s". Want to create it?' % _spaced(room),
+                            ("add sensor temp in %s at 20C" % _spaced(room),))
+        if device is not None and not vocab.has(room, device):
+            near = difflib.get_close_matches(device, vocab.devices(room), n=1, cutoff=0.6)
+            tail = (' Did you mean "%s"?' % _spaced(near[0]) if near else
+                    " It has: %s." % ", ".join(_spaced(d) for d in vocab.devices(room)))
+            return Coaching("scope", 'I found %s, but nothing called "%s" in it.%s' % (
+                display_name(room), _spaced(device), tail), ("check %s" % _spaced(room),))
+    dup = _DUPLICATE.search(err.message)
+    if dup:
+        device, room = dup.groups()
+        return Coaching("scope", "%s already exists in %s." % (display_name(device), display_name(room)),
+                        ("turn on %s %s" % (_spaced(room), _spaced(device)),))
+    return Coaching("scope", "Sorry, that didn't work: %s" % err.message)
+
+
+def _mutability(err, op, vocab):
+    kind = type(op).__name__
+    room, device = getattr(op, "room", None), getattr(op, "device", None)
+    if device is None:
+        return Coaching("mutability", "Sorry, that didn't work: %s" % err.message)
+    name, spaced = _both(room, device), "%s %s" % (_spaced(room), _spaced(device))
+    if kind == "RuleOp":
+        return Coaching("mutability", "Rules can only control devices like a fan or an alarm, "
+                                      "and %s is a sensor." % name)
+    if getattr(op, "verb", "") == "simulate":
+        return Coaching("mutability", "%s is a device you control directly, so there's nothing to "
+                                      "simulate. Try: turn on %s" % (name, spaced),
+                        ("turn on %s" % spaced,))
+    hint = "make %s %s" % (spaced, _sample(vocab, room, device))
+    return Coaching("mutability", "%s is a read-only sensor, so it can't be set directly. Use the "
+                                  "What-If slider, or try: %s" % (name, hint), (hint,))
+
+
+def _type(err, op, vocab):
+    msg = err.message
+    m = _BINARY.search(msg)
+    if m:
+        symbol, t1, a, t2, b = m.groups()
+        first = _NOUN[t1][0].upper() + _NOUN[t1][1:]
+        return Coaching("type", "%s (%s) and %s (%s) can't be %s, so %s." % (
+            first, _pretty(a), _NOUN[t2], _pretty(b), _VERB.get(symbol, "compared"), _outcome(op)))
+    m = _BOOL_MATH.search(msg)
+    if m:
+        return Coaching("type", "On/off values can't be %s, so %s." % (
+            _VERB.get(m.group(1), "compared"), _outcome(op)))
+    m = _WRONG_VALUE.search(msg)
+    if m:
+        room, device, held, _given = m.groups()
+        name, value = _both(room, device), _pretty(str(getattr(op, "expr", "")))
+        if held == "Bool":
+            return Coaching("type", "%s is an on/off device, so it expects on or off, not %s." % (name, value))
+        return Coaching("type", "%s expects a %s (like %s), not %s." % (
+            name, _NOUN[held], _sample(vocab, room, device), value))
+    m = _NOT_BOOLEAN.search(msg)
+    if m:
+        return Coaching("type", 'A rule needs a yes/no condition, like "kitchen temp > 80F", '
+                                "not just a %s." % _NOUN.get(m.group(1), m.group(1).lower()))
+    return Coaching("type", "That doesn't add up: %s" % msg)
+
+
+def friendly_error(err, op, vocab):
+    names = {cls.__name__ for cls in type(err).__mro__}
+    if "ScopeError" in names:
+        return _scope(err, op, vocab)
+    if "MutabilityError" in names:
+        return _mutability(err, op, vocab)
+    if "DomusTypeError" in names:
+        return _type(err, op, vocab)
+    return Coaching("error", "Sorry, that didn't work: %s" % err.message)
+
+
+# ------------------------------------------------------------------ reply builders
+def new_debug(text):
+    debug = dict.fromkeys(DEBUG_KEYS)
+    debug.update(raw_input=text, normalized=False)
+    return debug
+
+
+def coaching_reply(coaching, debug, parser_detail=""):
+    scope = coaching.kind in SCOPE_KINDS
+    stage, label = ("semantic", "Scope Error") if scope else ("syntax", "Syntax Error")
+    detail = ((coaching.technical or parser_detail) if scope else (parser_detail or coaching.technical))
+    return {"ok": False, "stage": stage, "error_type": label,
+            "message": coaching.message, "suggestions": list(coaching.suggestions),
+            "detail": detail or coaching.kind,
+            "debug": dict(debug, stage=stage, error_type=label, error_source="normalizer",
+                          technical_message=coaching.technical or parser_detail or None,
+                          coaching=coaching.kind)}
+
+
+def semantic_error_reply(err, op, vocab, debug):
+    coaching = friendly_error(err, op, vocab)
+    return {"ok": False, "stage": "semantic", "error_type": err.label,
+            "message": coaching.message, "suggestions": list(coaching.suggestions),
+            "detail": err.message,
+            "debug": dict(debug, stage="semantic", error_type=err.label, error_source="engine",
+                          technical_message=err.message, coaching=coaching.kind)}
+
+
+# ------------------------------------------------------------------------ pipeline
+def compile_command(text, vocab):
+    """Everything before execution. Returns (op, debug) or (None, reply). Pure."""
+    raw = text.strip().lower()           # input is case-insensitive: normalise once
+    debug = new_debug(text)
+    try:
+        op = build_ast(parse(raw))
+        debug.update(canonical_dsl=raw, ast_repr=describe_ast(op))
+        return op, debug
+    except DomusSyntaxError as first:
+        parser_detail = first.message
+        debug["parser_message"] = parser_detail
+
+    result = normalize(raw, vocab)
+    if result.coaching is not None:
+        return None, coaching_reply(result.coaching, debug, parser_detail)
+    try:
+        op = build_ast(parse(result.canonical))
+    except DomusSyntaxError as second:     # normalizer bug: degrade to the friendly fallback
+        debug.update(canonical_dsl=result.canonical, parser_message=second.message)
+        fallback = normalize("", vocab).coaching
+        return None, coaching_reply(fallback, debug, second.message)
+    debug.update(canonical_dsl=result.canonical, normalized=True, pattern=result.pattern,
+                 ast_repr=describe_ast(op))
+    return op, debug
+
+
 def get_response_for_user(text, env=None):
     env = env if env is not None else get_default_env()
+    debug = new_debug(text)
     try:
-        # Input is case-insensitive: normalise once, before the lexer.
-        normalized = text.strip().lower()
-        op = build_ast(parse(normalized))
-        op.action(env)
-        return op.to_dict()
-    except DomusSyntaxError as err:
-        return {"ok": False, "stage": "syntax", "error_type": err.label,
-                "message": FALLBACK, "detail": err.message,
-                "explanation": err.explanation, "hint": err.hint,
-                "line": err.line, "column": err.column,
-                "offending": err.offending, "expected": err.expected,
-                "input": normalized}
-    except DomusError as err:
-        return {"ok": False, "stage": "semantic", "error_type": err.label,
-                "message": err.message}
+        vocab = vocabulary_from_env(env)
+        op, debug = compile_command(text, vocab)
+        if op is None:
+            return debug                     # a ready-made coaching reply
+        try:
+            op.action(env)
+        except DomusError as err:
+            return semantic_error_reply(err, op, vocab, debug)
+        return dict(op.to_dict(), debug=dict(debug, stage="executed"))
     except Exception as err:  # a bug must never crash the chat window
         return {"ok": False, "stage": "internal", "error_type": "Internal Error",
-                "message": "Something went wrong on my side.", "detail": repr(err)}
+                "message": "Something went wrong on my side.", "suggestions": [],
+                "detail": repr(err),
+                "debug": dict(debug, stage="internal", error_type="Internal Error",
+                              error_source="internal", technical_message=repr(err))}

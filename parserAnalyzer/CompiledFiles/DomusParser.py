@@ -11,56 +11,60 @@ else:
 
 def serializedATN():
     with StringIO() as buf:
-        buf.write("\3\u608b\ua72a\u8133\ub9ed\u417c\u3be7\u7786\u5964\3.")
-        buf.write("\u0095\4\2\t\2\4\3\t\3\4\4\t\4\4\5\t\5\4\6\t\6\4\7\t\7")
+        buf.write("\3\u608b\ua72a\u8133\ub9ed\u417c\u3be7\u7786\u5964\3,")
+        buf.write("\u009b\4\2\t\2\4\3\t\3\4\4\t\4\4\5\t\5\4\6\t\6\4\7\t\7")
         buf.write("\4\b\t\b\4\t\t\t\4\n\t\n\4\13\t\13\4\f\t\f\4\r\t\r\4\16")
         buf.write("\t\16\4\17\t\17\4\20\t\20\4\21\t\21\4\22\t\22\4\23\t\23")
-        buf.write("\3\2\3\2\3\2\3\3\3\3\3\3\3\3\3\3\3\3\5\3\60\n\3\3\4\3")
-        buf.write("\4\3\4\3\4\3\4\3\4\3\4\3\4\3\5\3\5\3\6\3\6\3\6\3\6\5\6")
-        buf.write("@\n\6\3\7\3\7\3\7\3\7\3\7\3\7\3\b\3\b\3\t\3\t\3\t\3\t")
-        buf.write("\3\t\3\t\3\t\3\t\3\t\3\n\3\n\3\n\3\n\3\n\3\n\5\nY\n\n")
-        buf.write("\3\n\3\n\3\n\3\n\3\n\3\n\5\na\n\n\3\n\5\nd\n\n\5\nf\n")
-        buf.write("\n\3\13\3\13\3\f\3\f\3\f\3\f\3\f\5\fo\n\f\3\r\3\r\3\r")
-        buf.write("\3\r\3\16\3\16\3\16\3\16\3\16\5\16z\n\16\3\17\3\17\3\17")
-        buf.write("\3\17\3\17\3\17\3\17\7\17\u0083\n\17\f\17\16\17\u0086")
-        buf.write("\13\17\3\20\3\20\3\20\3\20\3\20\5\20\u008d\n\20\3\21\3")
-        buf.write("\21\3\22\3\22\3\23\3\23\3\23\2\3\34\24\2\4\6\b\n\f\16")
-        buf.write("\20\22\24\26\30\32\34\36 \"$\2\t\3\2\4\5\4\2\7\7\n\n\3")
-        buf.write("\2\b\t\3\2\30\33\3\2\34\37\3\2#(\3\2)*\2\u0093\2&\3\2")
-        buf.write("\2\2\4/\3\2\2\2\6\61\3\2\2\2\b9\3\2\2\2\n?\3\2\2\2\fA")
-        buf.write("\3\2\2\2\16G\3\2\2\2\20I\3\2\2\2\22e\3\2\2\2\24g\3\2\2")
-        buf.write("\2\26i\3\2\2\2\30p\3\2\2\2\32y\3\2\2\2\34{\3\2\2\2\36")
-        buf.write("\u008c\3\2\2\2 \u008e\3\2\2\2\"\u0090\3\2\2\2$\u0092\3")
-        buf.write("\2\2\2&\'\5\4\3\2\'(\7\2\2\3(\3\3\2\2\2)\60\5\6\4\2*\60")
-        buf.write("\5\f\7\2+\60\5\20\t\2,\60\5\22\n\2-\60\5\26\f\2.\60\5")
-        buf.write("\30\r\2/)\3\2\2\2/*\3\2\2\2/+\3\2\2\2/,\3\2\2\2/-\3\2")
-        buf.write("\2\2/.\3\2\2\2\60\5\3\2\2\2\61\62\7\3\2\2\62\63\5\b\5")
-        buf.write("\2\63\64\5\n\6\2\64\65\7\6\2\2\65\66\7-\2\2\66\67\7\7")
-        buf.write("\2\2\678\5\32\16\28\7\3\2\2\29:\t\2\2\2:\t\3\2\2\2;<\7")
-        buf.write("-\2\2<=\7+\2\2=@\5\n\6\2>@\7-\2\2?;\3\2\2\2?>\3\2\2\2")
-        buf.write("@\13\3\2\2\2AB\5\16\b\2BC\7-\2\2CD\7-\2\2DE\t\3\2\2EF")
-        buf.write("\5\32\16\2F\r\3\2\2\2GH\t\4\2\2H\17\3\2\2\2IJ\7\13\2\2")
-        buf.write("JK\5\32\16\2KL\7\f\2\2LM\7\b\2\2MN\7-\2\2NO\7-\2\2OP\t")
-        buf.write("\3\2\2PQ\5\32\16\2Q\21\3\2\2\2RS\7\r\2\2ST\7\16\2\2TU")
-        buf.write("\7\17\2\2UV\7\20\2\2VX\7-\2\2WY\7,\2\2XW\3\2\2\2XY\3\2")
-        buf.write("\2\2Yf\3\2\2\2Z[\7\r\2\2[\\\7\16\2\2\\]\7-\2\2]`\7-\2")
-        buf.write("\2^_\7\6\2\2_a\5\24\13\2`^\3\2\2\2`a\3\2\2\2ac\3\2\2\2")
-        buf.write("bd\7,\2\2cb\3\2\2\2cd\3\2\2\2df\3\2\2\2eR\3\2\2\2eZ\3")
-        buf.write("\2\2\2f\23\3\2\2\2gh\t\5\2\2h\25\3\2\2\2in\7\21\2\2jo")
-        buf.write("\7\22\2\2ko\7\23\2\2lm\7\26\2\2mo\7\27\2\2nj\3\2\2\2n")
-        buf.write("k\3\2\2\2nl\3\2\2\2o\27\3\2\2\2pq\7\24\2\2qr\7\25\2\2")
-        buf.write("rs\7\"\2\2s\31\3\2\2\2tu\5\34\17\2uv\5\"\22\2vw\5\34\17")
-        buf.write("\2wz\3\2\2\2xz\5\34\17\2yt\3\2\2\2yx\3\2\2\2z\33\3\2\2")
-        buf.write("\2{|\b\17\1\2|}\5\36\20\2}\u0084\3\2\2\2~\177\f\4\2\2")
-        buf.write("\177\u0080\5$\23\2\u0080\u0081\5\36\20\2\u0081\u0083\3")
-        buf.write("\2\2\2\u0082~\3\2\2\2\u0083\u0086\3\2\2\2\u0084\u0082")
-        buf.write("\3\2\2\2\u0084\u0085\3\2\2\2\u0085\35\3\2\2\2\u0086\u0084")
-        buf.write("\3\2\2\2\u0087\u008d\7 \2\2\u0088\u008d\7!\2\2\u0089\u008d")
-        buf.write("\5 \21\2\u008a\u008b\7-\2\2\u008b\u008d\7-\2\2\u008c\u0087")
-        buf.write("\3\2\2\2\u008c\u0088\3\2\2\2\u008c\u0089\3\2\2\2\u008c")
-        buf.write("\u008a\3\2\2\2\u008d\37\3\2\2\2\u008e\u008f\t\6\2\2\u008f")
-        buf.write("!\3\2\2\2\u0090\u0091\t\7\2\2\u0091#\3\2\2\2\u0092\u0093")
-        buf.write("\t\b\2\2\u0093%\3\2\2\2\f/?X`ceny\u0084\u008c")
+        buf.write("\4\24\t\24\3\2\3\2\3\2\3\3\3\3\3\3\3\3\3\3\5\3\61\n\3")
+        buf.write("\3\4\3\4\3\4\3\4\3\4\3\4\3\4\3\4\3\5\3\5\3\6\3\6\3\6\3")
+        buf.write("\6\3\6\5\6B\n\6\3\7\3\7\3\7\3\7\3\7\3\7\3\b\3\b\3\t\3")
+        buf.write("\t\3\t\3\t\3\t\3\t\3\t\3\t\3\t\3\n\3\n\3\n\3\n\3\n\3\n")
+        buf.write("\5\n[\n\n\3\n\3\n\3\n\3\n\3\n\3\n\5\nc\n\n\3\n\5\nf\n")
+        buf.write("\n\5\nh\n\n\3\13\3\13\3\f\3\f\3\f\3\f\3\f\5\fq\n\f\3\r")
+        buf.write("\3\r\3\r\3\r\3\r\5\rx\n\r\3\16\3\16\3\16\3\16\3\16\3\16")
+        buf.write("\3\16\7\16\u0081\n\16\f\16\16\16\u0084\13\16\3\17\3\17")
+        buf.write("\3\17\3\17\3\17\3\17\5\17\u008c\n\17\3\20\3\20\3\21\3")
+        buf.write("\21\3\21\5\21\u0093\n\21\3\22\3\22\3\23\3\23\3\24\3\24")
+        buf.write("\3\24\2\3\32\25\2\4\6\b\n\f\16\20\22\24\26\30\32\34\36")
+        buf.write(" \"$&\2\n\3\2\4\5\4\2\7\7\n\n\3\2\b\t\3\2\26\31\3\2\32")
+        buf.write("\35\5\2\4\5\17\17\22\31\3\2 %\3\2&\'\2\u0099\2(\3\2\2")
+        buf.write("\2\4\60\3\2\2\2\6\62\3\2\2\2\b:\3\2\2\2\nA\3\2\2\2\fC")
+        buf.write("\3\2\2\2\16I\3\2\2\2\20K\3\2\2\2\22g\3\2\2\2\24i\3\2\2")
+        buf.write("\2\26k\3\2\2\2\30w\3\2\2\2\32y\3\2\2\2\34\u008b\3\2\2")
+        buf.write("\2\36\u008d\3\2\2\2 \u0092\3\2\2\2\"\u0094\3\2\2\2$\u0096")
+        buf.write("\3\2\2\2&\u0098\3\2\2\2()\5\4\3\2)*\7\2\2\3*\3\3\2\2\2")
+        buf.write("+\61\5\6\4\2,\61\5\f\7\2-\61\5\20\t\2.\61\5\22\n\2/\61")
+        buf.write("\5\26\f\2\60+\3\2\2\2\60,\3\2\2\2\60-\3\2\2\2\60.\3\2")
+        buf.write("\2\2\60/\3\2\2\2\61\5\3\2\2\2\62\63\7\3\2\2\63\64\5\b")
+        buf.write("\5\2\64\65\5\n\6\2\65\66\7\6\2\2\66\67\5 \21\2\678\7\7")
+        buf.write("\2\289\5\30\r\29\7\3\2\2\2:;\t\2\2\2;\t\3\2\2\2<=\5 \21")
+        buf.write("\2=>\7(\2\2>?\5\n\6\2?B\3\2\2\2@B\5 \21\2A<\3\2\2\2A@")
+        buf.write("\3\2\2\2B\13\3\2\2\2CD\5\16\b\2DE\5 \21\2EF\5 \21\2FG")
+        buf.write("\t\3\2\2GH\5\30\r\2H\r\3\2\2\2IJ\t\4\2\2J\17\3\2\2\2K")
+        buf.write("L\7\13\2\2LM\5\30\r\2MN\7\f\2\2NO\7\b\2\2OP\5 \21\2PQ")
+        buf.write("\5 \21\2QR\t\3\2\2RS\5\30\r\2S\21\3\2\2\2TU\7\r\2\2UV")
+        buf.write("\7\16\2\2VW\7\17\2\2WX\7\20\2\2XZ\5 \21\2Y[\7)\2\2ZY\3")
+        buf.write("\2\2\2Z[\3\2\2\2[h\3\2\2\2\\]\7\r\2\2]^\7\16\2\2^_\5 ")
+        buf.write("\21\2_b\5 \21\2`a\7\6\2\2ac\5\24\13\2b`\3\2\2\2bc\3\2")
+        buf.write("\2\2ce\3\2\2\2df\7)\2\2ed\3\2\2\2ef\3\2\2\2fh\3\2\2\2")
+        buf.write("gT\3\2\2\2g\\\3\2\2\2h\23\3\2\2\2ij\t\5\2\2j\25\3\2\2")
+        buf.write("\2kp\7\21\2\2lq\7\22\2\2mq\7\23\2\2no\7\24\2\2oq\7\25")
+        buf.write("\2\2pl\3\2\2\2pm\3\2\2\2pn\3\2\2\2q\27\3\2\2\2rs\5\32")
+        buf.write("\16\2st\5$\23\2tu\5\32\16\2ux\3\2\2\2vx\5\32\16\2wr\3")
+        buf.write("\2\2\2wv\3\2\2\2x\31\3\2\2\2yz\b\16\1\2z{\5\34\17\2{\u0082")
+        buf.write("\3\2\2\2|}\f\4\2\2}~\5&\24\2~\177\5\34\17\2\177\u0081")
+        buf.write("\3\2\2\2\u0080|\3\2\2\2\u0081\u0084\3\2\2\2\u0082\u0080")
+        buf.write("\3\2\2\2\u0082\u0083\3\2\2\2\u0083\33\3\2\2\2\u0084\u0082")
+        buf.write("\3\2\2\2\u0085\u008c\7\36\2\2\u0086\u008c\7\37\2\2\u0087")
+        buf.write("\u008c\5\36\20\2\u0088\u0089\5 \21\2\u0089\u008a\5 \21")
+        buf.write("\2\u008a\u008c\3\2\2\2\u008b\u0085\3\2\2\2\u008b\u0086")
+        buf.write("\3\2\2\2\u008b\u0087\3\2\2\2\u008b\u0088\3\2\2\2\u008c")
+        buf.write("\35\3\2\2\2\u008d\u008e\t\6\2\2\u008e\37\3\2\2\2\u008f")
+        buf.write("\u0093\7+\2\2\u0090\u0093\7*\2\2\u0091\u0093\5\"\22\2")
+        buf.write("\u0092\u008f\3\2\2\2\u0092\u0090\3\2\2\2\u0092\u0091\3")
+        buf.write("\2\2\2\u0093!\3\2\2\2\u0094\u0095\t\7\2\2\u0095#\3\2\2")
+        buf.write("\2\u0096\u0097\t\b\2\2\u0097%\3\2\2\2\u0098\u0099\t\t")
+        buf.write("\2\2\u0099\'\3\2\2\2\r\60AZbegpw\u0082\u008b\u0092")
         return buf.getvalue()
 
 
@@ -77,20 +81,19 @@ class DomusParser ( Parser ):
     literalNames = [ "<INVALID>", "'define'", "'sensor'", "'actuator'", 
                      "'in'", "'as'", "'set'", "'simulate'", "'to'", "'when'", 
                      "'then'", "'what'", "'is'", "'status'", "'of'", "'show'", 
-                     "'devices'", "'rules'", "'delete'", "'rule'", "'symbol'", 
-                     "'table'", "'celsius'", "'fahrenheit'", "'seconds'", 
-                     "'minutes'", "'on'", "'off'", "'true'", "'false'", 
-                     "<INVALID>", "<INVALID>", "<INVALID>", "'>'", "'<'", 
-                     "'>='", "'<='", "'=='", "'!='", "'+'", "'-'", "','", 
-                     "'?'" ]
+                     "'devices'", "'rules'", "'symbol'", "'table'", "'celsius'", 
+                     "'fahrenheit'", "'seconds'", "'minutes'", "'on'", "'off'", 
+                     "'true'", "'false'", "<INVALID>", "<INVALID>", "'>'", 
+                     "'<'", "'>='", "'<='", "'=='", "'!='", "'+'", "'-'", 
+                     "','", "'?'" ]
 
     symbolicNames = [ "<INVALID>", "DEFINE", "SENSOR", "ACTUATOR", "IN", 
                       "AS", "SET", "SIMULATE", "TO", "WHEN", "THEN", "WHAT", 
                       "IS", "STATUS", "OF", "SHOW", "DEVICES", "RULES", 
-                      "DELETE", "RULE", "SYMBOL", "TABLE", "CELSIUS", "FAHRENHEIT", 
-                      "SECONDS", "MINUTES", "ON", "OFF", "TRUE", "FALSE", 
-                      "TEMP_LIT", "TIME_LIT", "INT", "GT", "LT", "GTE", 
-                      "LTE", "EQ", "NEQ", "PLUS", "MINUS", "COMMA", "QUESTIONMARK", 
+                      "SYMBOL", "TABLE", "CELSIUS", "FAHRENHEIT", "SECONDS", 
+                      "MINUTES", "ON", "OFF", "TRUE", "FALSE", "TEMP_LIT", 
+                      "TIME_LIT", "GT", "LT", "GTE", "LTE", "EQ", "NEQ", 
+                      "PLUS", "MINUS", "COMMA", "QUESTIONMARK", "QUOTED_ID", 
                       "ID", "WS" ]
 
     RULE_program = 0
@@ -104,18 +107,19 @@ class DomusParser ( Parser ):
     RULE_queryStmt = 8
     RULE_unitTarget = 9
     RULE_showStmt = 10
-    RULE_deleteStmt = 11
-    RULE_expr = 12
-    RULE_term = 13
-    RULE_atom = 14
-    RULE_stateLit = 15
-    RULE_compOp = 16
-    RULE_arithOp = 17
+    RULE_expr = 11
+    RULE_term = 12
+    RULE_atom = 13
+    RULE_stateLit = 14
+    RULE_entityName = 15
+    RULE_contextualWord = 16
+    RULE_compOp = 17
+    RULE_arithOp = 18
 
     ruleNames =  [ "program", "sentence", "declareStmt", "qualifier", "idList", 
                    "mutateStmt", "actionVerb", "ruleStmt", "queryStmt", 
-                   "unitTarget", "showStmt", "deleteStmt", "expr", "term", 
-                   "atom", "stateLit", "compOp", "arithOp" ]
+                   "unitTarget", "showStmt", "expr", "term", "atom", "stateLit", 
+                   "entityName", "contextualWord", "compOp", "arithOp" ]
 
     EOF = Token.EOF
     DEFINE=1
@@ -135,33 +139,31 @@ class DomusParser ( Parser ):
     SHOW=15
     DEVICES=16
     RULES=17
-    DELETE=18
-    RULE=19
-    SYMBOL=20
-    TABLE=21
-    CELSIUS=22
-    FAHRENHEIT=23
-    SECONDS=24
-    MINUTES=25
-    ON=26
-    OFF=27
-    TRUE=28
-    FALSE=29
-    TEMP_LIT=30
-    TIME_LIT=31
-    INT=32
-    GT=33
-    LT=34
-    GTE=35
-    LTE=36
-    EQ=37
-    NEQ=38
-    PLUS=39
-    MINUS=40
-    COMMA=41
-    QUESTIONMARK=42
-    ID=43
-    WS=44
+    SYMBOL=18
+    TABLE=19
+    CELSIUS=20
+    FAHRENHEIT=21
+    SECONDS=22
+    MINUTES=23
+    ON=24
+    OFF=25
+    TRUE=26
+    FALSE=27
+    TEMP_LIT=28
+    TIME_LIT=29
+    GT=30
+    LT=31
+    GTE=32
+    LTE=33
+    EQ=34
+    NEQ=35
+    PLUS=36
+    MINUS=37
+    COMMA=38
+    QUESTIONMARK=39
+    QUOTED_ID=40
+    ID=41
+    WS=42
 
     def __init__(self, input:TokenStream, output:TextIO = sys.stdout):
         super().__init__(input, output)
@@ -204,9 +206,9 @@ class DomusParser ( Parser ):
         self.enterRule(localctx, 0, self.RULE_program)
         try:
             self.enterOuterAlt(localctx, 1)
-            self.state = 36
+            self.state = 38
             self.sentence()
-            self.state = 37
+            self.state = 39
             self.match(DomusParser.EOF)
         except RecognitionException as re:
             localctx.exception = re
@@ -244,10 +246,6 @@ class DomusParser ( Parser ):
             return self.getTypedRuleContext(DomusParser.ShowStmtContext,0)
 
 
-        def deleteStmt(self):
-            return self.getTypedRuleContext(DomusParser.DeleteStmtContext,0)
-
-
         def getRuleIndex(self):
             return DomusParser.RULE_sentence
 
@@ -265,38 +263,33 @@ class DomusParser ( Parser ):
         localctx = DomusParser.SentenceContext(self, self._ctx, self.state)
         self.enterRule(localctx, 2, self.RULE_sentence)
         try:
-            self.state = 45
+            self.state = 46
             self._errHandler.sync(self)
             token = self._input.LA(1)
             if token in [DomusParser.DEFINE]:
                 self.enterOuterAlt(localctx, 1)
-                self.state = 39
+                self.state = 41
                 self.declareStmt()
                 pass
             elif token in [DomusParser.SET, DomusParser.SIMULATE]:
                 self.enterOuterAlt(localctx, 2)
-                self.state = 40
+                self.state = 42
                 self.mutateStmt()
                 pass
             elif token in [DomusParser.WHEN]:
                 self.enterOuterAlt(localctx, 3)
-                self.state = 41
+                self.state = 43
                 self.ruleStmt()
                 pass
             elif token in [DomusParser.WHAT]:
                 self.enterOuterAlt(localctx, 4)
-                self.state = 42
+                self.state = 44
                 self.queryStmt()
                 pass
             elif token in [DomusParser.SHOW]:
                 self.enterOuterAlt(localctx, 5)
-                self.state = 43
+                self.state = 45
                 self.showStmt()
-                pass
-            elif token in [DomusParser.DELETE]:
-                self.enterOuterAlt(localctx, 6)
-                self.state = 44
-                self.deleteStmt()
                 pass
             else:
                 raise NoViableAltException(self)
@@ -316,7 +309,7 @@ class DomusParser ( Parser ):
         def __init__(self, parser, parent:ParserRuleContext=None, invokingState:int=-1):
             super().__init__(parent, invokingState)
             self.parser = parser
-            self.room = None # Token
+            self.room = None # EntityNameContext
 
         def DEFINE(self):
             return self.getToken(DomusParser.DEFINE, 0)
@@ -339,8 +332,9 @@ class DomusParser ( Parser ):
             return self.getTypedRuleContext(DomusParser.ExprContext,0)
 
 
-        def ID(self):
-            return self.getToken(DomusParser.ID, 0)
+        def entityName(self):
+            return self.getTypedRuleContext(DomusParser.EntityNameContext,0)
+
 
         def getRuleIndex(self):
             return DomusParser.RULE_declareStmt
@@ -360,19 +354,19 @@ class DomusParser ( Parser ):
         self.enterRule(localctx, 4, self.RULE_declareStmt)
         try:
             self.enterOuterAlt(localctx, 1)
-            self.state = 47
-            self.match(DomusParser.DEFINE)
             self.state = 48
-            self.qualifier()
+            self.match(DomusParser.DEFINE)
             self.state = 49
-            self.idList()
+            self.qualifier()
             self.state = 50
-            self.match(DomusParser.IN)
+            self.idList()
             self.state = 51
-            localctx.room = self.match(DomusParser.ID)
+            self.match(DomusParser.IN)
             self.state = 52
-            self.match(DomusParser.AS)
+            localctx.room = self.entityName()
             self.state = 53
+            self.match(DomusParser.AS)
+            self.state = 54
             self.expr()
         except RecognitionException as re:
             localctx.exception = re
@@ -415,7 +409,7 @@ class DomusParser ( Parser ):
         self._la = 0 # Token type
         try:
             self.enterOuterAlt(localctx, 1)
-            self.state = 55
+            self.state = 56
             _la = self._input.LA(1)
             if not(_la==DomusParser.SENSOR or _la==DomusParser.ACTUATOR):
                 self._errHandler.recoverInline(self)
@@ -438,8 +432,9 @@ class DomusParser ( Parser ):
             super().__init__(parent, invokingState)
             self.parser = parser
 
-        def ID(self):
-            return self.getToken(DomusParser.ID, 0)
+        def entityName(self):
+            return self.getTypedRuleContext(DomusParser.EntityNameContext,0)
+
 
         def COMMA(self):
             return self.getToken(DomusParser.COMMA, 0)
@@ -465,23 +460,23 @@ class DomusParser ( Parser ):
         localctx = DomusParser.IdListContext(self, self._ctx, self.state)
         self.enterRule(localctx, 8, self.RULE_idList)
         try:
-            self.state = 61
+            self.state = 63
             self._errHandler.sync(self)
             la_ = self._interp.adaptivePredict(self._input,1,self._ctx)
             if la_ == 1:
                 self.enterOuterAlt(localctx, 1)
-                self.state = 57
-                self.match(DomusParser.ID)
                 self.state = 58
-                self.match(DomusParser.COMMA)
+                self.entityName()
                 self.state = 59
+                self.match(DomusParser.COMMA)
+                self.state = 60
                 self.idList()
                 pass
 
             elif la_ == 2:
                 self.enterOuterAlt(localctx, 2)
-                self.state = 60
-                self.match(DomusParser.ID)
+                self.state = 62
+                self.entityName()
                 pass
 
 
@@ -500,8 +495,8 @@ class DomusParser ( Parser ):
         def __init__(self, parser, parent:ParserRuleContext=None, invokingState:int=-1):
             super().__init__(parent, invokingState)
             self.parser = parser
-            self.room = None # Token
-            self.device = None # Token
+            self.room = None # EntityNameContext
+            self.device = None # EntityNameContext
 
         def actionVerb(self):
             return self.getTypedRuleContext(DomusParser.ActionVerbContext,0)
@@ -511,11 +506,12 @@ class DomusParser ( Parser ):
             return self.getTypedRuleContext(DomusParser.ExprContext,0)
 
 
-        def ID(self, i:int=None):
+        def entityName(self, i:int=None):
             if i is None:
-                return self.getTokens(DomusParser.ID)
+                return self.getTypedRuleContexts(DomusParser.EntityNameContext)
             else:
-                return self.getToken(DomusParser.ID, i)
+                return self.getTypedRuleContext(DomusParser.EntityNameContext,i)
+
 
         def TO(self):
             return self.getToken(DomusParser.TO, 0)
@@ -542,20 +538,20 @@ class DomusParser ( Parser ):
         self._la = 0 # Token type
         try:
             self.enterOuterAlt(localctx, 1)
-            self.state = 63
-            self.actionVerb()
-            self.state = 64
-            localctx.room = self.match(DomusParser.ID)
             self.state = 65
-            localctx.device = self.match(DomusParser.ID)
+            self.actionVerb()
             self.state = 66
+            localctx.room = self.entityName()
+            self.state = 67
+            localctx.device = self.entityName()
+            self.state = 68
             _la = self._input.LA(1)
             if not(_la==DomusParser.AS or _la==DomusParser.TO):
                 self._errHandler.recoverInline(self)
             else:
                 self._errHandler.reportMatch(self)
                 self.consume()
-            self.state = 67
+            self.state = 69
             self.expr()
         except RecognitionException as re:
             localctx.exception = re
@@ -598,7 +594,7 @@ class DomusParser ( Parser ):
         self._la = 0 # Token type
         try:
             self.enterOuterAlt(localctx, 1)
-            self.state = 69
+            self.state = 71
             _la = self._input.LA(1)
             if not(_la==DomusParser.SET or _la==DomusParser.SIMULATE):
                 self._errHandler.recoverInline(self)
@@ -621,8 +617,8 @@ class DomusParser ( Parser ):
             super().__init__(parent, invokingState)
             self.parser = parser
             self.cond = None # ExprContext
-            self.room = None # Token
-            self.device = None # Token
+            self.room = None # EntityNameContext
+            self.device = None # EntityNameContext
             self.value = None # ExprContext
 
         def WHEN(self):
@@ -641,11 +637,12 @@ class DomusParser ( Parser ):
                 return self.getTypedRuleContext(DomusParser.ExprContext,i)
 
 
-        def ID(self, i:int=None):
+        def entityName(self, i:int=None):
             if i is None:
-                return self.getTokens(DomusParser.ID)
+                return self.getTypedRuleContexts(DomusParser.EntityNameContext)
             else:
-                return self.getToken(DomusParser.ID, i)
+                return self.getTypedRuleContext(DomusParser.EntityNameContext,i)
+
 
         def TO(self):
             return self.getToken(DomusParser.TO, 0)
@@ -672,26 +669,26 @@ class DomusParser ( Parser ):
         self._la = 0 # Token type
         try:
             self.enterOuterAlt(localctx, 1)
-            self.state = 71
-            self.match(DomusParser.WHEN)
-            self.state = 72
-            localctx.cond = self.expr()
             self.state = 73
-            self.match(DomusParser.THEN)
+            self.match(DomusParser.WHEN)
             self.state = 74
-            self.match(DomusParser.SET)
+            localctx.cond = self.expr()
             self.state = 75
-            localctx.room = self.match(DomusParser.ID)
+            self.match(DomusParser.THEN)
             self.state = 76
-            localctx.device = self.match(DomusParser.ID)
+            self.match(DomusParser.SET)
             self.state = 77
+            localctx.room = self.entityName()
+            self.state = 78
+            localctx.device = self.entityName()
+            self.state = 79
             _la = self._input.LA(1)
             if not(_la==DomusParser.AS or _la==DomusParser.TO):
                 self._errHandler.recoverInline(self)
             else:
                 self._errHandler.reportMatch(self)
                 self.consume()
-            self.state = 78
+            self.state = 80
             localctx.value = self.expr()
         except RecognitionException as re:
             localctx.exception = re
@@ -723,19 +720,20 @@ class DomusParser ( Parser ):
 
         def __init__(self, parser, ctx:ParserRuleContext): # actually a DomusParser.QueryStmtContext
             super().__init__(parser)
-            self.room = None # Token
-            self.device = None # Token
+            self.room = None # EntityNameContext
+            self.device = None # EntityNameContext
             self.copyFrom(ctx)
 
         def WHAT(self):
             return self.getToken(DomusParser.WHAT, 0)
         def IS(self):
             return self.getToken(DomusParser.IS, 0)
-        def ID(self, i:int=None):
+        def entityName(self, i:int=None):
             if i is None:
-                return self.getTokens(DomusParser.ID)
+                return self.getTypedRuleContexts(DomusParser.EntityNameContext)
             else:
-                return self.getToken(DomusParser.ID, i)
+                return self.getTypedRuleContext(DomusParser.EntityNameContext,i)
+
         def IN(self):
             return self.getToken(DomusParser.IN, 0)
         def unitTarget(self):
@@ -755,7 +753,7 @@ class DomusParser ( Parser ):
 
         def __init__(self, parser, ctx:ParserRuleContext): # actually a DomusParser.QueryStmtContext
             super().__init__(parser)
-            self.room = None # Token
+            self.room = None # EntityNameContext
             self.copyFrom(ctx)
 
         def WHAT(self):
@@ -766,8 +764,9 @@ class DomusParser ( Parser ):
             return self.getToken(DomusParser.STATUS, 0)
         def OF(self):
             return self.getToken(DomusParser.OF, 0)
-        def ID(self):
-            return self.getToken(DomusParser.ID, 0)
+        def entityName(self):
+            return self.getTypedRuleContext(DomusParser.EntityNameContext,0)
+
         def QUESTIONMARK(self):
             return self.getToken(DomusParser.QUESTIONMARK, 0)
 
@@ -785,27 +784,27 @@ class DomusParser ( Parser ):
         self.enterRule(localctx, 16, self.RULE_queryStmt)
         self._la = 0 # Token type
         try:
-            self.state = 99
+            self.state = 101
             self._errHandler.sync(self)
             la_ = self._interp.adaptivePredict(self._input,5,self._ctx)
             if la_ == 1:
                 localctx = DomusParser.QueryRoomStatusContext(self, localctx)
                 self.enterOuterAlt(localctx, 1)
-                self.state = 80
-                self.match(DomusParser.WHAT)
-                self.state = 81
-                self.match(DomusParser.IS)
                 self.state = 82
-                self.match(DomusParser.STATUS)
+                self.match(DomusParser.WHAT)
                 self.state = 83
-                self.match(DomusParser.OF)
+                self.match(DomusParser.IS)
                 self.state = 84
-                localctx.room = self.match(DomusParser.ID)
+                self.match(DomusParser.STATUS)
+                self.state = 85
+                self.match(DomusParser.OF)
                 self.state = 86
+                localctx.room = self.entityName()
+                self.state = 88
                 self._errHandler.sync(self)
                 _la = self._input.LA(1)
                 if _la==DomusParser.QUESTIONMARK:
-                    self.state = 85
+                    self.state = 87
                     self.match(DomusParser.QUESTIONMARK)
 
 
@@ -814,29 +813,29 @@ class DomusParser ( Parser ):
             elif la_ == 2:
                 localctx = DomusParser.QueryDeviceValueContext(self, localctx)
                 self.enterOuterAlt(localctx, 2)
-                self.state = 88
-                self.match(DomusParser.WHAT)
-                self.state = 89
-                self.match(DomusParser.IS)
                 self.state = 90
-                localctx.room = self.match(DomusParser.ID)
+                self.match(DomusParser.WHAT)
                 self.state = 91
-                localctx.device = self.match(DomusParser.ID)
-                self.state = 94
+                self.match(DomusParser.IS)
+                self.state = 92
+                localctx.room = self.entityName()
+                self.state = 93
+                localctx.device = self.entityName()
+                self.state = 96
                 self._errHandler.sync(self)
                 _la = self._input.LA(1)
                 if _la==DomusParser.IN:
-                    self.state = 92
+                    self.state = 94
                     self.match(DomusParser.IN)
-                    self.state = 93
+                    self.state = 95
                     self.unitTarget()
 
 
-                self.state = 97
+                self.state = 99
                 self._errHandler.sync(self)
                 _la = self._input.LA(1)
                 if _la==DomusParser.QUESTIONMARK:
-                    self.state = 96
+                    self.state = 98
                     self.match(DomusParser.QUESTIONMARK)
 
 
@@ -890,7 +889,7 @@ class DomusParser ( Parser ):
         self._la = 0 # Token type
         try:
             self.enterOuterAlt(localctx, 1)
-            self.state = 101
+            self.state = 103
             _la = self._input.LA(1)
             if not((((_la) & ~0x3f) == 0 and ((1 << _la) & ((1 << DomusParser.CELSIUS) | (1 << DomusParser.FAHRENHEIT) | (1 << DomusParser.SECONDS) | (1 << DomusParser.MINUTES))) != 0)):
                 self._errHandler.recoverInline(self)
@@ -946,77 +945,28 @@ class DomusParser ( Parser ):
         self.enterRule(localctx, 20, self.RULE_showStmt)
         try:
             self.enterOuterAlt(localctx, 1)
-            self.state = 103
+            self.state = 105
             self.match(DomusParser.SHOW)
-            self.state = 108
+            self.state = 110
             self._errHandler.sync(self)
             token = self._input.LA(1)
             if token in [DomusParser.DEVICES]:
-                self.state = 104
+                self.state = 106
                 self.match(DomusParser.DEVICES)
                 pass
             elif token in [DomusParser.RULES]:
-                self.state = 105
+                self.state = 107
                 self.match(DomusParser.RULES)
                 pass
             elif token in [DomusParser.SYMBOL]:
-                self.state = 106
+                self.state = 108
                 self.match(DomusParser.SYMBOL)
-                self.state = 107
+                self.state = 109
                 self.match(DomusParser.TABLE)
                 pass
             else:
                 raise NoViableAltException(self)
 
-        except RecognitionException as re:
-            localctx.exception = re
-            self._errHandler.reportError(self, re)
-            self._errHandler.recover(self, re)
-        finally:
-            self.exitRule()
-        return localctx
-
-
-    class DeleteStmtContext(ParserRuleContext):
-        __slots__ = 'parser'
-
-        def __init__(self, parser, parent:ParserRuleContext=None, invokingState:int=-1):
-            super().__init__(parent, invokingState)
-            self.parser = parser
-
-        def DELETE(self):
-            return self.getToken(DomusParser.DELETE, 0)
-
-        def RULE(self):
-            return self.getToken(DomusParser.RULE, 0)
-
-        def INT(self):
-            return self.getToken(DomusParser.INT, 0)
-
-        def getRuleIndex(self):
-            return DomusParser.RULE_deleteStmt
-
-        def accept(self, visitor:ParseTreeVisitor):
-            if hasattr( visitor, "visitDeleteStmt" ):
-                return visitor.visitDeleteStmt(self)
-            else:
-                return visitor.visitChildren(self)
-
-
-
-
-    def deleteStmt(self):
-
-        localctx = DomusParser.DeleteStmtContext(self, self._ctx, self.state)
-        self.enterRule(localctx, 22, self.RULE_deleteStmt)
-        try:
-            self.enterOuterAlt(localctx, 1)
-            self.state = 110
-            self.match(DomusParser.DELETE)
-            self.state = 111
-            self.match(DomusParser.RULE)
-            self.state = 112
-            self.match(DomusParser.INT)
         except RecognitionException as re:
             localctx.exception = re
             self._errHandler.reportError(self, re)
@@ -1089,26 +1039,26 @@ class DomusParser ( Parser ):
     def expr(self):
 
         localctx = DomusParser.ExprContext(self, self._ctx, self.state)
-        self.enterRule(localctx, 24, self.RULE_expr)
+        self.enterRule(localctx, 22, self.RULE_expr)
         try:
-            self.state = 119
+            self.state = 117
             self._errHandler.sync(self)
             la_ = self._interp.adaptivePredict(self._input,7,self._ctx)
             if la_ == 1:
                 localctx = DomusParser.CompExprContext(self, localctx)
                 self.enterOuterAlt(localctx, 1)
-                self.state = 114
+                self.state = 112
                 localctx.left = self.term(0)
-                self.state = 115
+                self.state = 113
                 self.compOp()
-                self.state = 116
+                self.state = 114
                 localctx.right = self.term(0)
                 pass
 
             elif la_ == 2:
                 localctx = DomusParser.SingleTermContext(self, localctx)
                 self.enterOuterAlt(localctx, 2)
-                self.state = 118
+                self.state = 116
                 self.term(0)
                 pass
 
@@ -1186,18 +1136,18 @@ class DomusParser ( Parser ):
         _parentState = self.state
         localctx = DomusParser.TermContext(self, self._ctx, _parentState)
         _prevctx = localctx
-        _startState = 26
-        self.enterRecursionRule(localctx, 26, self.RULE_term, _p)
+        _startState = 24
+        self.enterRecursionRule(localctx, 24, self.RULE_term, _p)
         try:
             self.enterOuterAlt(localctx, 1)
             localctx = DomusParser.SingleAtomContext(self, localctx)
             self._ctx = localctx
             _prevctx = localctx
 
-            self.state = 122
+            self.state = 120
             self.atom()
             self._ctx.stop = self._input.LT(-1)
-            self.state = 130
+            self.state = 128
             self._errHandler.sync(self)
             _alt = self._interp.adaptivePredict(self._input,8,self._ctx)
             while _alt!=2 and _alt!=ATN.INVALID_ALT_NUMBER:
@@ -1208,15 +1158,15 @@ class DomusParser ( Parser ):
                     localctx = DomusParser.ArithExprContext(self, DomusParser.TermContext(self, _parentctx, _parentState))
                     localctx.left = _prevctx
                     self.pushNewRecursionContext(localctx, _startState, self.RULE_term)
-                    self.state = 124
+                    self.state = 122
                     if not self.precpred(self._ctx, 2):
                         from antlr4.error.Errors import FailedPredicateException
                         raise FailedPredicateException(self, "self.precpred(self._ctx, 2)")
-                    self.state = 125
+                    self.state = 123
                     self.arithOp()
-                    self.state = 126
+                    self.state = 124
                     localctx.right = self.atom() 
-                self.state = 132
+                self.state = 130
                 self._errHandler.sync(self)
                 _alt = self._interp.adaptivePredict(self._input,8,self._ctx)
 
@@ -1299,15 +1249,16 @@ class DomusParser ( Parser ):
 
         def __init__(self, parser, ctx:ParserRuleContext): # actually a DomusParser.AtomContext
             super().__init__(parser)
-            self.room = None # Token
-            self.device = None # Token
+            self.room = None # EntityNameContext
+            self.device = None # EntityNameContext
             self.copyFrom(ctx)
 
-        def ID(self, i:int=None):
+        def entityName(self, i:int=None):
             if i is None:
-                return self.getTokens(DomusParser.ID)
+                return self.getTypedRuleContexts(DomusParser.EntityNameContext)
             else:
-                return self.getToken(DomusParser.ID, i)
+                return self.getTypedRuleContext(DomusParser.EntityNameContext,i)
+
 
         def accept(self, visitor:ParseTreeVisitor):
             if hasattr( visitor, "visitDeviceRefAtom" ):
@@ -1320,36 +1271,36 @@ class DomusParser ( Parser ):
     def atom(self):
 
         localctx = DomusParser.AtomContext(self, self._ctx, self.state)
-        self.enterRule(localctx, 28, self.RULE_atom)
+        self.enterRule(localctx, 26, self.RULE_atom)
         try:
-            self.state = 138
+            self.state = 137
             self._errHandler.sync(self)
             token = self._input.LA(1)
             if token in [DomusParser.TEMP_LIT]:
                 localctx = DomusParser.TempAtomContext(self, localctx)
                 self.enterOuterAlt(localctx, 1)
-                self.state = 133
+                self.state = 131
                 self.match(DomusParser.TEMP_LIT)
                 pass
             elif token in [DomusParser.TIME_LIT]:
                 localctx = DomusParser.TimeAtomContext(self, localctx)
                 self.enterOuterAlt(localctx, 2)
-                self.state = 134
+                self.state = 132
                 self.match(DomusParser.TIME_LIT)
                 pass
             elif token in [DomusParser.ON, DomusParser.OFF, DomusParser.TRUE, DomusParser.FALSE]:
                 localctx = DomusParser.BoolAtomContext(self, localctx)
                 self.enterOuterAlt(localctx, 3)
-                self.state = 135
+                self.state = 133
                 self.stateLit()
                 pass
-            elif token in [DomusParser.ID]:
+            elif token in [DomusParser.SENSOR, DomusParser.ACTUATOR, DomusParser.STATUS, DomusParser.DEVICES, DomusParser.RULES, DomusParser.SYMBOL, DomusParser.TABLE, DomusParser.CELSIUS, DomusParser.FAHRENHEIT, DomusParser.SECONDS, DomusParser.MINUTES, DomusParser.QUOTED_ID, DomusParser.ID]:
                 localctx = DomusParser.DeviceRefAtomContext(self, localctx)
                 self.enterOuterAlt(localctx, 4)
-                self.state = 136
-                localctx.room = self.match(DomusParser.ID)
-                self.state = 137
-                localctx.device = self.match(DomusParser.ID)
+                self.state = 134
+                localctx.room = self.entityName()
+                self.state = 135
+                localctx.device = self.entityName()
                 pass
             else:
                 raise NoViableAltException(self)
@@ -1397,13 +1348,152 @@ class DomusParser ( Parser ):
     def stateLit(self):
 
         localctx = DomusParser.StateLitContext(self, self._ctx, self.state)
-        self.enterRule(localctx, 30, self.RULE_stateLit)
+        self.enterRule(localctx, 28, self.RULE_stateLit)
         self._la = 0 # Token type
         try:
             self.enterOuterAlt(localctx, 1)
-            self.state = 140
+            self.state = 139
             _la = self._input.LA(1)
             if not((((_la) & ~0x3f) == 0 and ((1 << _la) & ((1 << DomusParser.ON) | (1 << DomusParser.OFF) | (1 << DomusParser.TRUE) | (1 << DomusParser.FALSE))) != 0)):
+                self._errHandler.recoverInline(self)
+            else:
+                self._errHandler.reportMatch(self)
+                self.consume()
+        except RecognitionException as re:
+            localctx.exception = re
+            self._errHandler.reportError(self, re)
+            self._errHandler.recover(self, re)
+        finally:
+            self.exitRule()
+        return localctx
+
+
+    class EntityNameContext(ParserRuleContext):
+        __slots__ = 'parser'
+
+        def __init__(self, parser, parent:ParserRuleContext=None, invokingState:int=-1):
+            super().__init__(parent, invokingState)
+            self.parser = parser
+
+        def ID(self):
+            return self.getToken(DomusParser.ID, 0)
+
+        def QUOTED_ID(self):
+            return self.getToken(DomusParser.QUOTED_ID, 0)
+
+        def contextualWord(self):
+            return self.getTypedRuleContext(DomusParser.ContextualWordContext,0)
+
+
+        def getRuleIndex(self):
+            return DomusParser.RULE_entityName
+
+        def accept(self, visitor:ParseTreeVisitor):
+            if hasattr( visitor, "visitEntityName" ):
+                return visitor.visitEntityName(self)
+            else:
+                return visitor.visitChildren(self)
+
+
+
+
+    def entityName(self):
+
+        localctx = DomusParser.EntityNameContext(self, self._ctx, self.state)
+        self.enterRule(localctx, 30, self.RULE_entityName)
+        try:
+            self.state = 144
+            self._errHandler.sync(self)
+            token = self._input.LA(1)
+            if token in [DomusParser.ID]:
+                self.enterOuterAlt(localctx, 1)
+                self.state = 141
+                self.match(DomusParser.ID)
+                pass
+            elif token in [DomusParser.QUOTED_ID]:
+                self.enterOuterAlt(localctx, 2)
+                self.state = 142
+                self.match(DomusParser.QUOTED_ID)
+                pass
+            elif token in [DomusParser.SENSOR, DomusParser.ACTUATOR, DomusParser.STATUS, DomusParser.DEVICES, DomusParser.RULES, DomusParser.SYMBOL, DomusParser.TABLE, DomusParser.CELSIUS, DomusParser.FAHRENHEIT, DomusParser.SECONDS, DomusParser.MINUTES]:
+                self.enterOuterAlt(localctx, 3)
+                self.state = 143
+                self.contextualWord()
+                pass
+            else:
+                raise NoViableAltException(self)
+
+        except RecognitionException as re:
+            localctx.exception = re
+            self._errHandler.reportError(self, re)
+            self._errHandler.recover(self, re)
+        finally:
+            self.exitRule()
+        return localctx
+
+
+    class ContextualWordContext(ParserRuleContext):
+        __slots__ = 'parser'
+
+        def __init__(self, parser, parent:ParserRuleContext=None, invokingState:int=-1):
+            super().__init__(parent, invokingState)
+            self.parser = parser
+
+        def SENSOR(self):
+            return self.getToken(DomusParser.SENSOR, 0)
+
+        def ACTUATOR(self):
+            return self.getToken(DomusParser.ACTUATOR, 0)
+
+        def STATUS(self):
+            return self.getToken(DomusParser.STATUS, 0)
+
+        def DEVICES(self):
+            return self.getToken(DomusParser.DEVICES, 0)
+
+        def RULES(self):
+            return self.getToken(DomusParser.RULES, 0)
+
+        def SYMBOL(self):
+            return self.getToken(DomusParser.SYMBOL, 0)
+
+        def TABLE(self):
+            return self.getToken(DomusParser.TABLE, 0)
+
+        def CELSIUS(self):
+            return self.getToken(DomusParser.CELSIUS, 0)
+
+        def FAHRENHEIT(self):
+            return self.getToken(DomusParser.FAHRENHEIT, 0)
+
+        def SECONDS(self):
+            return self.getToken(DomusParser.SECONDS, 0)
+
+        def MINUTES(self):
+            return self.getToken(DomusParser.MINUTES, 0)
+
+        def getRuleIndex(self):
+            return DomusParser.RULE_contextualWord
+
+        def accept(self, visitor:ParseTreeVisitor):
+            if hasattr( visitor, "visitContextualWord" ):
+                return visitor.visitContextualWord(self)
+            else:
+                return visitor.visitChildren(self)
+
+
+
+
+    def contextualWord(self):
+
+        localctx = DomusParser.ContextualWordContext(self, self._ctx, self.state)
+        self.enterRule(localctx, 32, self.RULE_contextualWord)
+        self._la = 0 # Token type
+        try:
+            self.enterOuterAlt(localctx, 1)
+            self.state = 146
+            _la = self._input.LA(1)
+            if not((((_la) & ~0x3f) == 0 and ((1 << _la) & ((1 << DomusParser.SENSOR) | (1 << DomusParser.ACTUATOR) | (1 << DomusParser.STATUS) | (1 << DomusParser.DEVICES) | (1 << DomusParser.RULES) | (1 << DomusParser.SYMBOL) | (1 << DomusParser.TABLE) | (1 << DomusParser.CELSIUS) | (1 << DomusParser.FAHRENHEIT) | (1 << DomusParser.SECONDS) | (1 << DomusParser.MINUTES))) != 0)):
                 self._errHandler.recoverInline(self)
             else:
                 self._errHandler.reportMatch(self)
@@ -1457,11 +1547,11 @@ class DomusParser ( Parser ):
     def compOp(self):
 
         localctx = DomusParser.CompOpContext(self, self._ctx, self.state)
-        self.enterRule(localctx, 32, self.RULE_compOp)
+        self.enterRule(localctx, 34, self.RULE_compOp)
         self._la = 0 # Token type
         try:
             self.enterOuterAlt(localctx, 1)
-            self.state = 142
+            self.state = 148
             _la = self._input.LA(1)
             if not((((_la) & ~0x3f) == 0 and ((1 << _la) & ((1 << DomusParser.GT) | (1 << DomusParser.LT) | (1 << DomusParser.GTE) | (1 << DomusParser.LTE) | (1 << DomusParser.EQ) | (1 << DomusParser.NEQ))) != 0)):
                 self._errHandler.recoverInline(self)
@@ -1505,11 +1595,11 @@ class DomusParser ( Parser ):
     def arithOp(self):
 
         localctx = DomusParser.ArithOpContext(self, self._ctx, self.state)
-        self.enterRule(localctx, 34, self.RULE_arithOp)
+        self.enterRule(localctx, 36, self.RULE_arithOp)
         self._la = 0 # Token type
         try:
             self.enterOuterAlt(localctx, 1)
-            self.state = 144
+            self.state = 150
             _la = self._input.LA(1)
             if not(_la==DomusParser.PLUS or _la==DomusParser.MINUS):
                 self._errHandler.recoverInline(self)
@@ -1529,7 +1619,7 @@ class DomusParser ( Parser ):
     def sempred(self, localctx:RuleContext, ruleIndex:int, predIndex:int):
         if self._predicates == None:
             self._predicates = dict()
-        self._predicates[13] = self.term_sempred
+        self._predicates[12] = self.term_sempred
         pred = self._predicates.get(ruleIndex, None)
         if pred is None:
             raise Exception("No predicate with index:" + str(ruleIndex))

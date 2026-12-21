@@ -69,11 +69,6 @@ class DomusVisitor(ParseTreeVisitor):
         return self.visitChildren(ctx)
 
 
-    # Visit a parse tree produced by DomusParser#deleteStmt.
-    def visitDeleteStmt(self, ctx:DomusParser.DeleteStmtContext):
-        return self.visitChildren(ctx)
-
-
     # Visit a parse tree produced by DomusParser#compExpr.
     def visitCompExpr(self, ctx:DomusParser.CompExprContext):
         return self.visitChildren(ctx)
@@ -116,6 +111,16 @@ class DomusVisitor(ParseTreeVisitor):
 
     # Visit a parse tree produced by DomusParser#stateLit.
     def visitStateLit(self, ctx:DomusParser.StateLitContext):
+        return self.visitChildren(ctx)
+
+
+    # Visit a parse tree produced by DomusParser#entityName.
+    def visitEntityName(self, ctx:DomusParser.EntityNameContext):
+        return self.visitChildren(ctx)
+
+
+    # Visit a parse tree produced by DomusParser#contextualWord.
+    def visitContextualWord(self, ctx:DomusParser.ContextualWordContext):
         return self.visitChildren(ctx)
 
 
