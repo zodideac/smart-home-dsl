@@ -60,8 +60,8 @@
   <a href="#step3">3. Pure core <span class="tag done">done</span></a>
   <a href="#step4">4. step() <span class="tag done">done</span></a>
   <a href="#step5">5. One entry + Undo <span class="tag done">done</span></a>
-  <a href="#step6">6. Facades + Exporter <span class="tag todo">next</span></a>
-  <a href="#step7">7. Tests <span class="tag todo">todo</span></a>
+  <a href="#step6">6. Facades + Exporter <span class="tag done">done</span></a>
+  <a href="#step7">7. Test sweep <span class="tag todo">next</span></a>
   <a href="#step8">8. Hand-off <span class="tag todo">todo</span></a>
   <a href="#verify">How to verify</a>
   <a href="#team">Notes for teammates</a>
@@ -83,8 +83,8 @@
   <tr><td>3</td><td>Pure <code>eval_expr</code>/type checking with <code>match</code>/<code>case</code>, recursive <code>extract_refs</code>, curried <code>convert_unit</code>, <code>Ok</code>/<code>Err</code>, structured error fields</td><td><code>module/ASTUtils.py</code>, <code>module/utilFunction.py</code></td><td><span class="status done">done</span></td></tr>
   <tr><td>4</td><td><code>step(state, op) -&gt; Ok((state, events)) | Err(error)</code>; rule closures, <code>filter</code>/<code>reduce</code>, lazy generators</td><td><code>module/utilFunction.py</code></td><td><span class="status done">done</span></td></tr>
   <tr><td>5</td><td><code>Environment</code> gets one entry point (<code>run(op)</code>) instead of six handlers, plus a history of states for Undo</td><td><code>module/utilFunction.py</code>, <code>module/ASTUtils.py</code></td><td><span class="status done">done</span></td></tr>
-  <tr><td>6</td><td><code>run_command</code>, <code>preview_what_if</code>, <code>export_home_assistant_yaml</code></td><td><code>module/Exporter.py</code>, controller (with Task B)</td><td><span class="status todo">next</span></td></tr>
-  <tr><td>7</td><td>Tests for purity, Undo, What-If, YAML</td><td><code>parserAnalyzer/tests/test_semantics.py</code></td><td><span class="status todo">todo</span></td></tr>
+  <tr><td>6</td><td><code>run_command</code>, <code>preview_what_if</code>, <code>export_home_assistant_yaml</code></td><td><code>module/Exporter.py</code>, <code>module/utilFunction.py</code>, <code>controller/getResponseForUser.py</code></td><td><span class="status done">done</span></td></tr>
+  <tr><td>7</td><td>Test sweep: coverage gaps, purity across every command, teammates' test fixes</td><td><code>parserAnalyzer/tests/</code></td><td><span class="status todo">next</span></td></tr>
   <tr><td>8</td><td>Swap the UI's <code>deepcopy</code> adapter for the new API; spec Status/Changelog</td><td>with Task C</td><td><span class="status todo">todo</span></td></tr>
 </table>
 </section>
@@ -115,7 +115,7 @@ STAGE 5 result : kitchen.temp is now 30C.  Rule fired: when kitchen temp &gt; 80
 <table>
   <tr><th>#</th><th>Teammate's requirement</th><th>Where</th><th>Status</th></tr>
   <tr><td>1</td><td>Keep rising-edge latches and rule deletion; store <code>(rule, was_true)</code> inside the immutable <code>HomeState</code></td><td>Step 2</td><td><span class="status done">done</span>: <code>HomeState.rules</code> is a tuple of <code>(RuleOp, was_true)</code> pairs</td></tr>
-  <tr><td>2</td><td><code>run_command(history, raw_text)</code> lives in <code>controller/getResponseForUser.py</code>, so <code>module/</code> never imports <code>controller/</code></td><td>Step 6</td><td><span class="status todo">todo</span></td></tr>
+  <tr><td>2</td><td><code>run_command(history, raw_text)</code> lives in <code>controller/getResponseForUser.py</code>, so <code>module/</code> never imports <code>controller/</code></td><td>Step 6</td><td><span class="status done">done</span>: <code>run_command</code> lives in the controller and wraps <code>step()</code>; <code>module/</code> still imports nothing from <code>controller/</code></td></tr>
   <tr><td>3</td><td>Structured fields on <code>ScopeError</code>, <code>MutabilityError</code>, <code>DomusTypeError</code>, so Task B's <code>_type()</code> can delete its regexes</td><td>Step 3</td><td><span class="status done">done</span>: every error has <code>err.fields</code> (see the <a href="#fields">field table</a>). Messages are unchanged, so Hung can switch over at his own pace</td></tr>
   <tr><td>4</td><td>Op attributes and room/device <code>kind</code> + <code>dtype</code> stay readable for <code>vocabulary_from_env()</code></td><td>Steps 1–2</td><td><span class="status done">done</span>: <code>env.rooms[room][name].kind/.dtype</code> still work; all Op field names are unchanged</td></tr>
 </table>
@@ -748,18 +748,136 @@ class History:
 </section>
 
 <section id="step6">
-<h2>Step 6: facades + Exporter <span class="status todo">next</span></h2>
-<p><strong>Plan:</strong> <code>run_command(history, raw_text)</code> in the controller (compat #2); <code>preview_what_if(state, room, sensor, value)</code>; <code>module/Exporter.py</code> with <code>export_home_assistant_yaml(state)</code>, starting from Task C's <code>ui/export.py</code> mapping. Remove the step 1 <code>result</code> bridge.</p>
+<h2>Step 6: facades + Exporter <span class="status done">done</span></h2>
+<p><strong>Files:</strong> <code>controller/getResponseForUser.py</code> (Hung's file, edited on this branch with permission), <code>module/utilFunction.py</code>, new <code>module/Exporter.py</code>, <code>module/ASTUtils.py</code>, <code>requirements.txt</code>, new <code>parserAnalyzer/tests/test_facades.py</code></p>
+
+<h3>Purpose</h3>
+<p>Steps 1–5 built the functional core. Step 6 adds the three entry points the spec promises the other tasks (§6, "Shared Interface Contract"), each a thin, pure layer over <code>step()</code>:</p>
+<table>
+  <tr><th>Facade</th><th>Where</th><th>Who calls it</th></tr>
+  <tr><td><code>run_command(history, raw_text) -&gt; (next_history, reply)</code></td><td><code>controller/getResponseForUser.py</code> (compat #2)</td><td>Task B's chat path; Task C's UI in step 8</td></tr>
+  <tr><td><code>preview_what_if(state, room, sensor, value) -&gt; Ok((preview_state, fired)) | Err</code></td><td><code>module/utilFunction.py</code></td><td>Task C's What-If slider</td></tr>
+  <tr><td><code>export_home_assistant_yaml(state)</code> / <code>_json(state)</code></td><td><code>module/Exporter.py</code></td><td>Task C's Export tab</td></tr>
+</table>
+
+<h3>6a. <code>run_command</code>: the whole pipeline as one pure function</h3>
+<pre><code>def run_command(history, text):
+    """Pure facade: (history, raw text) -&gt; (next_history, reply). Saves nothing.
+    Read-only and rejected commands return the same history object."""
+    debug = new_debug(text)
+    try:
+        state = history.current
+        vocab = vocabulary_from_state(state)
+        op, debug = compile_command(text, vocab)     # stages 1-4 (Hung's code, unchanged)
+        if op is None:
+            return history, debug                    # a ready-made coaching reply
+        match step(state, op):                       # stage 5
+            case Err(err):
+                return history, semantic_error_reply(err, op, vocab, debug)
+            case Ok((next_state, reply)):
+                next_history = history if next_state is state else history.push(next_state)
+                return next_history, dict({"ok": True, "op": type(op).__name__}, **reply,
+                                          debug=dict(debug, stage="executed"))
+    except Exception as err:
+        return history, internal_error_reply(err, debug)</code></pre>
+<p>This one function is the five-stage pipeline from <a href="#workflow">the diagram</a>: normalize → lex → parse → AST (all inside Hung's <code>compile_command</code>), then evaluate with <code>step</code>. It takes a history value and returns a new one, so it can be called, replayed or tested with no database and no Streamlit. <code>case Ok((next_state, reply))</code> unpacks the result <em>and</em> the tuple inside it in one pattern.</p>
+<p>The existing entry point keeps its signature and behaviour. It now runs <code>run_command</code> and then does the one side effect:</p>
+<pre><code>def get_response_for_user(text, env=None):
+    """run_command on the Environment's history, then save the result."""
+    env = env if env is not None else get_default_env()
+    history, reply = run_command(env.history, text)
+    if history is not env.history:
+        try:
+            env.commit(history)
+        except Exception as err:             # e.g. the disk is full: nothing changed
+            return internal_error_reply(err, reply["debug"])
+    return reply</code></pre>
+<p>Smaller changes in the same file: <code>vocabulary_from_state(state)</code> resolves Hung's <code>TODO(Task A)</code> (<code>vocabulary_from_env</code> now calls it), and the internal-error dict moved into <code>internal_error_reply</code> so both functions share it. Everything else in Hung's file (normalizer calls, coaching, reply contract, debug keys) is untouched, and all his pipeline tests pass through the new path.</p>
+
+<h3>6b. <code>preview_what_if</code></h3>
+<pre><code>def preview_what_if(state, room, sensor, value):
+    """What-If: simulate a sensor reading without committing anything.
+    value is an expression such as UnitLit(30, "C").
+    Ok((preview_state, fired_rules)) or Err (unknown sensor, wrong type, ...)."""
+    return step(state, MutateOp("simulate", room, sensor, value)).then(
+        lambda result: Ok((result[0], result[1]["triggered"])))</code></pre>
+<p>A preview is just <code>step</code> without <code>commit</code>. Because <code>step</code> is pure, a preview can't leak into the real house; Task C's current version needs a <code>deepcopy</code> to get that guarantee. One deviation from the spec sketch: it returns <code>Ok</code>/<code>Err</code> rather than a bare tuple, because a preview can be refused (unknown sensor, a value of the wrong type) exactly like a real <code>simulate</code>.</p>
+
+<h3>6c. <code>module/Exporter.py</code></h3>
+<pre><code>def automation(state, index, rule):
+    """Ok(one automation) or Err(ExportError) if Home Assistant can't express the rule."""
+    match rule:
+        case RuleOp(cond=BinExpr(op, DeviceRef(room, device), UnitLit() as limit),
+                    expr=BoolLit(on)) if (op in THRESHOLD_KEYS
+                                          and state.rooms[room][device].kind == "sensor"):
+            trigger = {"platform": "numeric_state", THRESHOLD_KEYS[op]: limit.normalized,
+                       "entity_id": "sensor.%s_%s" % (room, device)}
+            action = {"service": "switch.turn_on" if on else "switch.turn_off",
+                      "target": {"entity_id": "switch.%s_%s" % (rule.room, rule.device)}}
+            return Ok({"id": "domus_rule_%d" % index, "alias": rule.text,
+                       "trigger": [trigger], "action": [action]})
+    return Err(ExportError("Rule %d cannot be exported. ...", reason="unsupported_rule", index=index))</code></pre>
+<p>One <strong>nested pattern</strong> describes the exact rule shape Home Assistant's <code>numeric_state</code> trigger can express, and the <code>if</code> guard adds what a pattern can't see (the operator and that the left side is a sensor). The mapping is the same as Task C's <code>ui/export.py</code>, plus an <code>id</code> per automation so Home Assistant's UI can edit it after import.</p>
+<pre><code>def home_assistant_automations(state):
+    """Ok([automation, ...]) or the Err of the first rule that can't be exported."""
+    results = [automation(state, i, rule) for i, (rule, _) in enumerate(state.rules, 1)]
+    failed = next((r for r in results if isinstance(r, Err)), None)
+    return failed or Ok(list(map(lambda r: r.value, results)))</code></pre>
+<div class="box note"><p><strong>Semantic match worth mentioning in the defense:</strong> Home Assistant's <code>numeric_state</code> trigger fires when the value <em>crosses</em> the threshold, not while it stays above it. That is the same edge-triggered behaviour as DOMUS rules (your commit <code>4ab5c96</code>), so an exported rule behaves like it did in the simulator.</p></div>
+
+<h3>6d. The last v1 bridge is gone</h3>
+<div class="pair">
+<div><p class="label">Before (step 1 bridge)</p>
+<pre><code>def action(self, env):
+    reply = env.run(self)
+    object.__setattr__(self, "result", reply)
+    return reply
+
+def to_dict(self):
+    ...
+    return self.result</code></pre></div>
+<div><p class="label">After</p>
+<pre><code>def action(self, env):
+    """Shorthand for env.run(self), kept for older callers and tests."""
+    return env.run(self)</code></pre></div>
+</div>
+<p>Nothing writes to a frozen node any more. <code>action</code> stays because Hung's tests use <code>op.action(env)</code> to run a command; it only forwards.</p>
+
+<h3>6e. Merge safety</h3>
+<ul>
+  <li><code>origin/main</code> has not moved since <code>thinh-branch</code> started, so the controller edit can't conflict with Hung today. If he edits the same lines before the merge, git will ask which version to keep. It does not pick the newer one automatically.</li>
+  <li>A trial merge of <code>thinh-branch</code> with <code>feature/task-c-studio</code> (<code>git merge-tree</code>, nothing written) is clean. Task C never changed the controller, <code>module/</code> or the tests, so after merging, its old controller is replaced and nothing calls the removed <code>to_dict()</code>.</li>
+  <li><code>requirements.txt</code> now matches Task C's branch byte for byte (<code>streamlit&gt;=1.55</code>, <code>PyYAML&gt;=6.0</code>). Identical changes on both sides don't conflict.</li>
+</ul>
+
+<h3>Edge cases handled</h3>
+<table>
+  <tr><th>Edge case</th><th>What happens now</th><th>Proof</th></tr>
+  <tr><td><code>run_command</code> on a query, a rejected command or gibberish</td><td>Returns the <em>same</em> history object, so no undo point and no save</td><td><code>test_queries_rejections_and_coaching_return_the_same_history</code></td></tr>
+  <tr><td>The history passed in to <code>run_command</code></td><td>Unchanged; undoing the new one gives back exactly the old one</td><td><code>test_a_change_returns_a_longer_history_and_leaves_the_old_one</code></td></tr>
+  <tr><td>Casual English</td><td>Still goes through Hung's normalizer first</td><td><code>test_casual_english_goes_through_the_normalizer</code></td></tr>
+  <tr><td>Disk fails while the chat saves a change</td><td>An <code>internal</code> error reply (the chat never crashes) and the house is unchanged</td><td><code>test_a_failed_save_is_an_internal_error_and_changes_nothing</code></td></tr>
+  <tr><td>What-If with the disk broken</td><td>Works: a preview never saves. Rules fire in the preview only</td><td><code>test_preview_shows_fired_rules_and_saves_nothing</code></td></tr>
+  <tr><td>What-If on an unknown sensor or an actuator</td><td><code>Err(ScopeError)</code> / <code>Err(MutabilityError)</code>, same as <code>simulate</code></td><td><code>test_preview_rejects_what_simulate_rejects</code></td></tr>
+  <tr><td>Rule HA can't express (<code>&gt;=</code>, or a condition on an actuator)</td><td><code>ExportError</code> with <code>fields == {"reason": "unsupported_rule", "index": n}</code></td><td><code>test_unsupported_rules_are_rejected</code></td></tr>
+  <tr><td>One bad rule among good ones</td><td>The whole export is refused (no half-file), naming the first bad rule</td><td><code>test_one_bad_rule_rejects_the_whole_export</code></td></tr>
+  <tr><td>Fahrenheit threshold (<code>&gt; 86F</code>)</td><td>Written as <code>above: 30.0</code> (Celsius, the internal unit)</td><td><code>test_fahrenheit_threshold_is_written_in_celsius</code></td></tr>
+  <tr><td>No rules</td><td><code>[]</code> in both formats</td><td><code>test_no_rules_is_an_empty_list</code></td></tr>
+  <tr><td>YAML vs JSON</td><td>Same data</td><td><code>test_yaml_and_json_hold_the_same_data</code></td></tr>
+</table>
+
+<h3>Checked in the real app</h3>
+<p>Hung's Streamlit app (<code>main.py</code> on this branch) was driven headless with Streamlit's <code>AppTest</code> on a scratch copy (so your own <code>domus_state.json</code> wasn't touched). Adding devices, a casual rule, a simulate that fires the rule, a query (<code>kitchen fan is on.</code>) and a rejected command all work through <code>run_command</code>. Unrecognised input (<code>bake me a pizza</code>) crashes the page with <code>KeyError: 'explanation'</code>. <strong>The same crash happens on untouched <code>origin/main</code></strong>; see the note for Hung.</p>
 </section>
 
 <section id="step7">
-<h2>Step 7: tests <span class="status todo">todo</span></h2>
-<p><strong>Plan:</strong> purity (same input → same output, input untouched), Undo, What-If non-persistence, YAML export.</p>
+<h2>Step 7: test sweep <span class="status todo">next</span></h2>
+<p><strong>Plan:</strong> every step so far shipped its own tests (purity, Undo, What-If and export are already covered), so step 7 becomes a sweep. Measure line coverage of <code>module/</code> and fill the gaps; add one purity check that runs every command type through <code>step</code> and confirms the input state is untouched; and apply the agreed one-line fixes to the teammates' tests so the full suite is green.</p>
 </section>
 
 <section id="step8">
 <h2>Step 8: hand-off <span class="status todo">todo</span></h2>
-<p><strong>Plan:</strong> with Task C, replace <code>deepcopy</code>/setters in <code>ui/studio.py</code> with the new API (<code>env.run</code>, <code>env.undo</code>, <code>env.history.can_undo</code>, and <code>step</code> for previews), then drop the v1 compatibility setters.</p>
+<p><strong>Plan:</strong> with Task C, replace <code>deepcopy</code>/setters in <code>ui/studio.py</code> with the new API (<code>run_command</code> or <code>env.run</code>, <code>env.undo</code>, <code>env.history.can_undo</code>, <code>preview_what_if</code>), and <code>ui/export.automations</code> with <code>module/Exporter.py</code>. Then drop the v1 compatibility setters.</p>
 </section>
 
 <!-- ============================================================ VERIFY -->
@@ -772,7 +890,15 @@ class History:
 .\.venv\Scripts\python.exe -m unittest discover -s parserAnalyzer/tests -k FrozenAst -v   # just the step 1 tests
 .\.venv\Scripts\python.exe -m unittest discover -s parserAnalyzer/tests -k PureCore -k StructuredError -v   # step 3
 .\.venv\Scripts\python.exe -m unittest discover -s parserAnalyzer/tests -k StepTests -v   # step 4
-.\.venv\Scripts\python.exe -m unittest discover -s parserAnalyzer/tests -k RunAndUndo -v  # step 5</code></pre>
+.\.venv\Scripts\python.exe -m unittest discover -s parserAnalyzer/tests -k RunAndUndo -v  # step 5
+.\.venv\Scripts\python.exe -m unittest discover -s parserAnalyzer/tests -p test_facades.py -v   # step 6</code></pre>
+<p class="label">Results after step 6 (on <code>thinh-branch</code>)</p>
+<table>
+  <tr><th>Code base</th><th>Result</th></tr>
+  <tr><td><code>thinh-branch</code> (Hung's Task B + steps 1–6)</td><td>276 tests: 273 pass, 1 skipped, 2 errors. Still only Hung's two <code>self.env.rules.clear()</code> lines</td></tr>
+  <tr><td>Merge with <code>feature/task-c-studio</code></td><td>Trial merge (<code>git merge-tree</code>) is clean</td></tr>
+  <tr><td>Streamlit app, headless (<code>AppTest</code>)</td><td>Chat works through <code>run_command</code>; unrecognised input hits the existing <code>KeyError: 'explanation'</code> in <code>main.py</code> (also on untouched <code>origin/main</code>)</td></tr>
+</table>
 <p class="label">Results after step 5 (on <code>thinh-branch</code>)</p>
 <table>
   <tr><th>Code base</th><th>Result</th></tr>
@@ -809,12 +935,15 @@ class History:
   <li><strong>Two lines need changing</strong> (lines 1182 and 1220). <code>env.rules</code> is immutable now:
 <pre><code>self.env.rules.clear()      →      self.env.rules = ()</code></pre>
   The new form also resets the latches; the old one silently left them misaligned.</li>
+  <li><strong>Step 6 edited <code>controller/getResponseForUser.py</code> on <code>thinh-branch</code></strong>: new <code>run_command</code>, <code>vocabulary_from_state</code> and <code>internal_error_reply</code>; <code>get_response_for_user</code> now calls <code>run_command</code>; the <code>DomusError</code> import was replaced by <code>Err, Ok, step</code>. Normalizer, coaching and the reply/debug contract are unchanged. Please avoid editing <code>get_response_for_user</code>/<code>vocabulary_from_env</code> on <code>main</code> until this merges.</li>
+  <li><strong><code>main.py</code> crashes on any input the bot can't understand</strong> (<code>KeyError: 'explanation'</code>, also on untouched <code>origin/main</code>). <code>render_reply</code> reads the old v1 syntax fields <code>explanation</code>, <code>input</code> and <code>column</code>, which the new controller doesn't return. Fix: show <code>reply["message"]</code> and <code>reply["suggestions"]</code> for syntax replies, as for the other errors.</li>
   <li><strong>Compat #3 is ready</strong> (step 3). Every engine error now has <code>err.fields</code>; see the <a href="#fields">field table</a>. Messages are unchanged, so the regexes in <code>_type()</code>/<code>_scope()</code> keep working until you switch. <code>module.utilFunction.extract_refs(expr)</code> also does the same job as your <code>_refs()</code> helper, if you want to reuse it (controller importing module is fine; compat #2 only forbids the reverse).</li>
   <li><strong>Two tests fail already, without this work:</strong> <code>test_rule_condition_on_a_device_named_switch_with_a_comparison</code> and <code>test_a_room_less_verb_named_device_on_the_right_of_a_comparison</code>. Each loops over several phrasings. From the second pass on, the rule is registered while its condition is <em>already true</em> (the switch is still on from the previous pass; "fan off == switch off" is true at once). Under the agreed edge-triggered semantics, such a rule waits for the next false → true change, so it does not fire. The tests assume level-triggered firing, which compat #1 rules out. Fix: make the condition false before registering in each pass (for example <code>turn off kitchen switch</code> first), then make it true.</li>
 </ol>
 
 <h3>phucan08 (Task C), <code>parserAnalyzer/tests/test_pipeline.py</code> on <code>feature/task-c-studio</code></h3>
 <pre><code>self.assertEqual(self.env.rules, [])      →      self.assertEqual(self.env.rules, ())</code></pre>
+<p>Step 6 facades for you: <code>run_command(history, text)</code> and <code>get_response_for_user</code> in the controller, <code>preview_what_if(state, room, sensor, value)</code> in <code>module.utilFunction</code>, and <code>export_home_assistant_yaml</code>/<code>_json(state)</code> in <code>module.Exporter</code> (same mapping as your <code>ui/export.automations</code>, plus an <code>id</code>). <code>requirements.txt</code> on <code>thinh-branch</code> is identical to yours, and a trial merge of the two branches is clean.</p>
 <p><code>ui/studio.py</code> works unchanged for now: <code>deepcopy</code>, <code>_save()</code> and assigning <code>rooms</code>/<code>rules</code>/<code>_latched</code> are all supported. In step 8 it can switch to <code>env.state</code> and the new preview API.</p>
 
 <h3>For whoever updates <code>PROJECT_SPEC.md</code> §6 Status and §9 Changelog</h3>
@@ -822,10 +951,15 @@ class History:
 | module/ASTUtils.py (frozen AST), module/utilFunction.py (immutable HomeState,
   latches inside state, save-then-switch commit) | test_semantics.py: 10 new tests
   (FrozenAstTests, HomeStateTests) + 12 for step 3 (PureCoreTests, StructuredErrorTests);
-  + 9 for step 4 (StepTests) + 10 for step 5 (RunAndUndoTests);
+  + 9 for step 4 (StepTests) + 10 for step 5 (RunAndUndoTests)
+  + 14 for step 6 (test_facades.py);
   full suite passes except noted test_pipeline lines |
 
 §9 Changelog:
+- 2026-12-22 — Task A step 6: run_command(history, text) in the controller wraps the
+  normalizer/parser pipeline and step(); get_response_for_user saves its result;
+  preview_what_if(state, room, sensor, value); module/Exporter.py exports supported
+  rules as Home Assistant YAML/JSON (all-or-nothing); removed the Op.to_dict bridge.
 - 2026-12-22 — Task A step 5: Op nodes are pure data (no per-node dispatch);
   Environment.run(op) is the single entry point; immutable History of HomeState
   values gives Undo (30 steps, latches restored, saved before switching).
@@ -865,6 +999,8 @@ class History:
   <tr><td>State transition function</td><td><code>step(state, op)</code>: the whole language's meaning as one function from (house, command) to (next house, reply) or an error.</td></tr>
   <tr><td>Double dispatch</td><td>v1 style: the command object picks the interpreter method (<code>DeclareOp</code> calls <code>env.declare</code>). Replaced by one <code>match</code> in <code>step</code>, so the AST is pure data.</td></tr>
   <tr><td>Persistent data structure</td><td>A structure where "changing" it keeps every old version available. <code>History</code> + <code>HomeState</code> make Undo a lookup instead of a reversal.</td></tr>
+  <tr><td>Facade</td><td>A small, stable entry point that hides the machinery behind it: <code>run_command</code>, <code>preview_what_if</code>, <code>export_home_assistant_yaml</code>.</td></tr>
+  <tr><td>Guard (in <code>match</code>)</td><td>An <code>if</code> after a <code>case</code> pattern: the case matches only if the pattern fits <em>and</em> the condition holds.</td></tr>
   <tr><td><code>dataclasses.replace</code></td><td>Copy a dataclass with some fields changed: the immutable way to "update".</td></tr>
 </table>
 </section>

@@ -23,8 +23,7 @@ from module.utilFunction import (UNDO_LIMIT, Device, DomusError, DomusTypeError,
 
 
 def run(env, op):
-    op.action(env)
-    return op.to_dict()
+    return env.run(op)
 
 
 def kitchen_env():

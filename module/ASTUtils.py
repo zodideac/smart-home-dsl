@@ -142,16 +142,8 @@ class Op:
     """Base command. Commands are pure data: step() in utilFunction.py gives them meaning."""
 
     def action(self, env):
-        reply = env.run(self)
-        # Bridge for v1 callers that do `op.action(env)` then `op.to_dict()`.
-        # The reply is not a field: it is not part of the tree and not compared.
-        object.__setattr__(self, "result", reply)
-        return reply
-
-    def to_dict(self):
-        if "result" not in vars(self):
-            raise RuntimeError("action() has not been called")
-        return self.result
+        """Shorthand for env.run(self), kept for older callers and tests."""
+        return env.run(self)
 
 
 @dataclass(frozen=True)

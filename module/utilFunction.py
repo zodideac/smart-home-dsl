@@ -369,6 +369,14 @@ def step(state, op):
     raise TypeError("unknown command %r" % (op,))
 
 
+def preview_what_if(state, room, sensor, value):
+    """What-If: simulate a sensor reading without committing anything.
+    value is an expression such as UnitLit(30, "C").
+    Ok((preview_state, fired_rules)) or Err (unknown sensor, wrong type, ...)."""
+    return step(state, MutateOp("simulate", room, sensor, value)).then(
+        lambda result: Ok((result[0], result[1]["triggered"])))
+
+
 def _declare(state, op):
     def no_duplicates(dtype):
         existing = state.rooms.get(op.room, {})
@@ -516,7 +524,7 @@ def _show(state, op):
 # ----------------------------------------------------------------- environment
 class Environment:
     """Imperative shell: the undo History plus the Database.
-    `run(op)` is the only way in; `_commit` is the only side effect."""
+    `run(op)` is the only way in; `commit` is the only side effect."""
 
     def __init__(self, db=None):
         self.db = db if db is not None else Database(None)
@@ -530,16 +538,16 @@ class Environment:
         """Run one command: the pure step, then commit. Raises the DomusError on failure."""
         state, reply = unwrap(step(self.state, op))
         if state is not self.state:          # read-only commands write nothing
-            self._commit(self.history.push(state))
+            self.commit(self.history.push(state))
         return dict({"ok": True, "op": type(op).__name__}, **reply)
 
     def undo(self):
         """Go back one committed state (latches included). Raises if there is none."""
-        self._commit(unwrap(self.history.undo()))
+        self.commit(unwrap(self.history.undo()))
         return {"ok": True, "op": "Undo", "message": "Restored the previous home."}
 
-    def _commit(self, history):
-        """Save first, then switch: if saving fails, nothing changes."""
+    def commit(self, history):
+        """Make `history` current. Save first, then switch: if saving fails, nothing changes."""
         self.db.save(history.current.to_dict())
         self.history = history
 
