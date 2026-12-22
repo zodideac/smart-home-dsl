@@ -1,0 +1,4 @@
+1. When refactoring utilFunction.py to immutable HomeState, keep the rising-edge rule latch state (and rule deletion support) intact—store (rule, was_true) latches inside the immutable HomeState tuple rather than assuming level-triggered firing, otherwise those existing test_semantics.py tests will break.
+2. Keep run_command(history, raw_text) in controller/getResponseForUser.py (wrapping Task A's pure step(state, op)) so module/ never imports controller/.
+3. Add structured fields on ScopeError, MutabilityError, DomusTypeError (so _type() in getResponseForUser.py can delete its message-parsing regexes).
+4. Keep Op attributes and HomeState room/device kind + dtype accessible for vocabulary_from_env().

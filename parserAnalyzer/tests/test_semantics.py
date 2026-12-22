@@ -14,10 +14,11 @@ from dataclasses import FrozenInstanceError
 from _paths import ROOT  # noqa: F401  (puts project root on sys.path)
 
 from module.ASTUtils import (DeleteRuleOp, BinExpr, BoolLit, DeclareOp, DeviceRef, MutateOp,
-                             QueryOp, RuleOp, ShowOp, UnitLit)
+                             QueryOp, RuleOp, ShowOp, UnitLit, convert_unit)
 from module.Database import Database
-from module.utilFunction import (Device, DomusTypeError, Environment, HomeState,
-                                 MutabilityError, ScopeError)
+from module.utilFunction import (Device, DomusTypeError, Environment, Err, HomeState,
+                                 MutabilityError, Ok, RuleError, ScopeError, check_expr,
+                                 check_scope, eval_expr, extract_refs, type_of, unwrap)
 
 
 def run(env, op):
@@ -495,6 +496,122 @@ class HomeStateTests(unittest.TestCase):
         with self.assertRaises(OSError):
             run(env, MutateOp("set", "kitchen", "fan", BoolLit(True)))
         self.assertIs(env.state, before)
+
+
+class PureCoreTests(unittest.TestCase):
+    """Step 3: pure evaluation, results instead of exceptions, curried units."""
+
+    def test_convert_unit_is_curried(self):
+        self.assertEqual(convert_unit("F")("C")(212), 100)
+        to_celsius = convert_unit("F")("C")                  # partial application
+        self.assertEqual([to_celsius(32), to_celsius(86)], [0, 30])
+        self.assertEqual(convert_unit("M")("S")(10), 600)
+        with self.assertRaises(ValueError):
+            convert_unit("C")("M")                            # Temp vs Time
+
+    def test_extract_refs_walks_the_tree_left_to_right(self):
+        e = BinExpr("+", BinExpr("+", DeviceRef("a", "x"), UnitLit(1, "C")), DeviceRef("b", "y"))
+        self.assertEqual(extract_refs(e), (DeviceRef("a", "x"), DeviceRef("b", "y")))
+        self.assertEqual(extract_refs(UnitLit(1, "C")), ())
+
+    def test_check_scope_returns_the_first_missing_device(self):
+        state = kitchen_env().state
+        e = BinExpr("+", DeviceRef("kitchen", "nope"), DeviceRef("attic", "x"))
+        result = check_scope(state, e)
+        self.assertIsInstance(result, Err)
+        self.assertEqual(result.error.fields["device"], "nope")
+
+    def test_checks_return_results_instead_of_raising(self):
+        state = kitchen_env().state
+        self.assertEqual(type_of(state, BinExpr(">", DeviceRef("kitchen", "temp"), UnitLit(80, "F"))),
+                         Ok("bool"))
+        bad = type_of(state, BinExpr("+", UnitLit(20, "C"), UnitLit(5, "M")))
+        self.assertIsInstance(bad, Err)
+        self.assertIsInstance(bad.error, DomusTypeError)
+
+    def test_scope_is_checked_before_types(self):
+        state = kitchen_env().state
+        e = BinExpr("+", BinExpr("+", DeviceRef("kitchen", "temp"), UnitLit(5, "M")),
+                    DeviceRef("attic", "x"))
+        self.assertIsInstance(check_expr(state, e).error, ScopeError)
+
+    def test_err_skips_the_rest_of_the_chain(self):
+        calls = []
+        Err(ScopeError("x")).then(lambda v: calls.append(v))
+        self.assertEqual(calls, [])
+        self.assertEqual(Ok(2).then(lambda v: Ok(v * 10)), Ok(20))
+        with self.assertRaises(ScopeError):
+            unwrap(Err(ScopeError("x")))
+
+    def test_eval_expr_is_pure(self):
+        state = kitchen_env().state
+        e = BinExpr("+", DeviceRef("kitchen", "temp"), UnitLit(50, "F"))   # 20C + 10C
+        self.assertEqual(eval_expr(state, e), 30)
+        self.assertEqual(eval_expr(state, e), 30)                          # same input, same output
+        self.assertEqual(state, kitchen_env().state)                       # input untouched
+
+
+class StructuredErrorTests(unittest.TestCase):
+    """Step 3 / compat #3: every error carries its facts as data in `fields`."""
+
+    def fields_of(self, error_type, env, op):
+        with self.assertRaises(error_type) as caught:
+            run(env, op)
+        return caught.exception.fields
+
+    def test_scope_fields(self):
+        env = kitchen_env()
+        self.assertEqual(self.fields_of(ScopeError, env, QueryOp("attic", "x")),
+                         {"reason": "unknown_room", "room": "attic", "device": "x"})
+        self.assertEqual(self.fields_of(ScopeError, env, QueryOp("kitchen", "x"))["reason"],
+                         "unknown_device")
+        self.assertEqual(self.fields_of(ScopeError, env, DeclareOp("actuator", ["fan"], "kitchen",
+                                                                    BoolLit(True))),
+                         {"reason": "duplicate", "room": "kitchen", "device": "fan"})
+
+    def test_mutability_fields(self):
+        env = kitchen_env()
+        self.assertEqual(self.fields_of(MutabilityError, env,
+                                        MutateOp("set", "kitchen", "temp", UnitLit(1, "C"))),
+                         {"reason": "read_only", "room": "kitchen", "device": "temp", "verb": "set"})
+        self.assertEqual(self.fields_of(MutabilityError, env,
+                                        MutateOp("simulate", "kitchen", "fan", BoolLit(True)))["reason"],
+                         "not_sensor")
+        rule = RuleOp(BoolLit(True), "kitchen", "temp", UnitLit(1, "C"))
+        self.assertEqual(self.fields_of(MutabilityError, env, rule)["verb"], "rule")
+
+    def test_type_fields(self):
+        env = kitchen_env()
+        temp_plus_time = MutateOp("simulate", "kitchen", "temp",
+                                  BinExpr("+", UnitLit(20, "C"), UnitLit(5, "M")))
+        self.assertEqual(self.fields_of(DomusTypeError, env, temp_plus_time),
+                         {"reason": "mismatch", "op": "+", "left": "20C", "left_type": "Temp",
+                          "right": "5M", "right_type": "Time"})
+        bool_math = MutateOp("set", "kitchen", "fan", BinExpr("+", BoolLit(True), BoolLit(False)))
+        self.assertEqual(self.fields_of(DomusTypeError, env, bool_math)["reason"], "bool_math")
+        self.assertEqual(self.fields_of(DomusTypeError, env,
+                                        MutateOp("simulate", "kitchen", "temp", BoolLit(True))),
+                         {"reason": "wrong_value", "room": "kitchen", "device": "temp",
+                          "expected": "Temp", "got": "Bool"})
+        not_bool = RuleOp(UnitLit(1, "C"), "kitchen", "fan", BoolLit(True))
+        self.assertEqual(self.fields_of(DomusTypeError, env, not_bool),
+                         {"reason": "not_boolean", "got": "Temp"})
+        self.assertEqual(self.fields_of(DomusTypeError, env, QueryOp("kitchen", "fan", "minutes"))["reason"],
+                         "unit")
+
+    def test_rule_fields(self):
+        env = kitchen_env()
+        run(env, hot_rule())
+        self.assertEqual(self.fields_of(RuleError, env, hot_rule()), {"reason": "duplicate", "index": 1})
+        self.assertEqual(self.fields_of(RuleError, env, DeleteRuleOp(5)),
+                         {"reason": "missing", "index": 5, "count": 1})
+
+    def test_messages_are_unchanged(self):
+        env = kitchen_env()
+        with self.assertRaises(DomusTypeError) as caught:
+            run(env, MutateOp("simulate", "kitchen", "temp", BinExpr("+", UnitLit(20, "C"), UnitLit(5, "M"))))
+        self.assertEqual(caught.exception.message,
+                         "'+' cannot be applied to Temp (20C) and Time (5M).")
 
 
 if __name__ == "__main__":

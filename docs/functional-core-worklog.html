@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DOMUS Functional Core: Worklog (Steps 1–8)</title>
+<style>
+  :root {
+    --bg: #fbfaf7; --panel: #ffffff; --ink: #1f2328; --muted: #5d6670; --line: #e3e0d8;
+    --accent: #2f6f62; --accent-soft: #e5f1ee; --warn: #8a5a00; --warn-soft: #fdf3dc;
+    --bad: #9b2c2c; --bad-soft: #fbe9e9; --code-bg: #f4f2ec;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
+  .layout { display: grid; grid-template-columns: 250px minmax(0, 1fr); max-width: 1180px; margin: 0 auto; }
+  nav { position: sticky; top: 0; align-self: start; height: 100vh; overflow-y: auto; padding: 28px 18px; border-right: 1px solid var(--line); }
+  nav h2 { font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 0 0 10px; }
+  nav a { display: flex; justify-content: space-between; gap: 8px; padding: 5px 8px; border-radius: 6px; color: var(--ink); text-decoration: none; font-size: 14px; }
+  nav a:hover { background: var(--accent-soft); }
+  nav .tag { font-size: 11px; padding: 1px 7px; border-radius: 99px; align-self: center; }
+  .done { background: var(--accent-soft); color: var(--accent); }
+  .todo { background: #eeece6; color: var(--muted); }
+  main { padding: 36px 44px 80px; min-width: 0; }
+  h1 { font-size: 30px; line-height: 1.25; margin: 0 0 6px; }
+  h2 { font-size: 23px; margin: 56px 0 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+  h3 { font-size: 17px; margin: 28px 0 6px; }
+  p, li { max-width: 78ch; }
+  .sub { color: var(--muted); margin: 0 0 22px; }
+  code { font: 13.5px/1.5 ui-monospace, "Cascadia Code", Consolas, monospace; background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+  pre { font: 13px/1.55 ui-monospace, "Cascadia Code", Consolas, monospace; background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; overflow-x: auto; margin: 10px 0 16px; }
+  pre code { background: none; padding: 0; }
+  .label { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; margin: 14px 0 -4px; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .pair > div { min-width: 0; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0 18px; font-size: 14.5px; background: var(--panel); }
+  th, td { text-align: left; vertical-align: top; padding: 8px 10px; border: 1px solid var(--line); }
+  th { background: #f1efe9; font-weight: 600; }
+  .box { border-radius: 8px; padding: 12px 16px; margin: 14px 0; border: 1px solid var(--line); background: var(--panel); }
+  .box.note { background: var(--accent-soft); border-color: #c9e2dc; }
+  .box.warn { background: var(--warn-soft); border-color: #efd9a6; }
+  .box.bad { background: var(--bad-soft); border-color: #efc7c7; }
+  .box > :first-child { margin-top: 0; } .box > :last-child { margin-bottom: 0; }
+  .pipeline { display: flex; flex-wrap: wrap; gap: 6px; align-items: stretch; margin: 14px 0; }
+  .stage { flex: 1 1 140px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-size: 13.5px; }
+  .stage b { display: block; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  .stage.mine { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .status { display: inline-block; font-size: 12px; padding: 2px 9px; border-radius: 99px; font-weight: 600; }
+  @media (max-width: 860px) { .layout { grid-template-columns: 1fr; } nav { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); } main { padding: 24px 18px 60px; } .pair { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="layout">
+<nav>
+  <h2>Worklog</h2>
+  <a href="#overview">Overview</a>
+  <a href="#workflow">The pipeline</a>
+  <a href="#compat">Compat with Task B</a>
+  <a href="#step1">1. Frozen AST <span class="tag done">done</span></a>
+  <a href="#step2">2. HomeState <span class="tag done">done</span></a>
+  <a href="#step3">3. Pure core <span class="tag done">done</span></a>
+  <a href="#step4">4. step() <span class="tag todo">next</span></a>
+  <a href="#step5">5. Thin Environment <span class="tag todo">todo</span></a>
+  <a href="#step6">6. Facades + Exporter <span class="tag todo">todo</span></a>
+  <a href="#step7">7. Tests <span class="tag todo">todo</span></a>
+  <a href="#step8">8. Hand-off <span class="tag todo">todo</span></a>
+  <a href="#verify">How to verify</a>
+  <a href="#team">Notes for teammates</a>
+  <a href="#glossary">Glossary</a>
+</nav>
+
+<main>
+<h1>DOMUS functional core: worklog</h1>
+<p class="sub">The functional-core refactor (Engine &amp; YAML Exporter, called "Task A" in <code>PROJECT_SPEC.md</code>). Each step lists what changed, why, the edge cases it handles, and the code. This page is updated after every step.</p>
+
+<!-- ============================================================ OVERVIEW -->
+<section id="overview">
+<h2>Overview</h2>
+<p>DOMUS v1 already parses and runs every command, but the engine is <em>imperative</em>: one <code>Environment</code> object holds mutable dictionaries and edits them in place. The v2 goal is a <strong>functional core</strong>, where every command is a pure transition from one immutable state to the next, wrapped in a thin <strong>imperative shell</strong> that does input/output (saving JSON, Streamlit).</p>
+<table>
+  <tr><th>Step</th><th>Goal</th><th>Files</th><th>Status</th></tr>
+  <tr><td>1</td><td>AST nodes become frozen dataclasses</td><td><code>module/ASTUtils.py</code></td><td><span class="status done">done</span></td></tr>
+  <tr><td>2</td><td>Immutable <code>HomeState</code>, latches inside it; <code>Environment</code> holds a state value</td><td><code>module/utilFunction.py</code></td><td><span class="status done">done</span></td></tr>
+  <tr><td>3</td><td>Pure <code>eval_expr</code>/type checking with <code>match</code>/<code>case</code>, recursive <code>extract_refs</code>, curried <code>convert_unit</code>, <code>Ok</code>/<code>Err</code>, structured error fields</td><td><code>module/ASTUtils.py</code>, <code>module/utilFunction.py</code></td><td><span class="status done">done</span></td></tr>
+  <tr><td>4</td><td><code>step(state, op) -&gt; Ok((state, events)) | Err(error)</code>; rule closures, <code>filter</code>/<code>reduce</code>, lazy generators</td><td><code>module/utilFunction.py</code></td><td><span class="status todo">next</span></td></tr>
+  <tr><td>5</td><td><code>Environment</code> becomes a thin wrapper around <code>step()</code> + <code>Database</code></td><td><code>module/utilFunction.py</code></td><td><span class="status todo">todo</span></td></tr>
+  <tr><td>6</td><td><code>run_command</code>, <code>preview_what_if</code>, <code>export_home_assistant_yaml</code></td><td><code>module/Exporter.py</code>, controller (with Task B)</td><td><span class="status todo">todo</span></td></tr>
+  <tr><td>7</td><td>Tests for purity, Undo, What-If, YAML</td><td><code>parserAnalyzer/tests/test_semantics.py</code></td><td><span class="status todo">todo</span></td></tr>
+  <tr><td>8</td><td>Swap the UI's <code>deepcopy</code> adapter for the new API; spec Status/Changelog</td><td>with Task C</td><td><span class="status todo">todo</span></td></tr>
+</table>
+</section>
+
+<!-- ============================================================ WORKFLOW -->
+<section id="workflow">
+<h2>The pipeline: where this work sits</h2>
+<p>Every sentence goes through five stages. The lecturer's focus (grammar processing and evaluation) is stages 2–5. This work is stage 5, plus the AST node <em>types</em> that stage 4 builds.</p>
+<div class="pipeline">
+  <div class="stage"><b>1 · Normalize</b>casual English → canonical DSL<br><code>controller/</code></div>
+  <div class="stage"><b>2 · Lex</b>characters → tokens<br><code>DomusLexer</code></div>
+  <div class="stage"><b>3 · Parse</b>tokens → parse tree<br><code>DomusParser</code> (<code>Domus.g4</code>)</div>
+  <div class="stage mine"><b>4 · AST</b>parse tree → frozen <code>Op</code> nodes<br><code>ASTGeneration</code> builds <code>ASTUtils</code> nodes</div>
+  <div class="stage mine"><b>5 · Evaluate</b>check scope, mutability, types → next <code>HomeState</code><br><code>utilFunction.py</code></div>
+</div>
+<p>One real trace, from <code>simulate kitchen temp to 30C</code> with the rule <code>when kitchen temp &gt; 80F then set kitchen fan to on</code>:</p>
+<pre><code>STAGE 2 tokens : SIMULATE  ID(kitchen)  ID(temp)  TO  TEMP_LIT(30C)
+STAGE 3 tree   : (program (sentence (mutateStmt (actionVerb simulate) kitchen temp to (expr (term (atom 30C))))) &lt;EOF&gt;)
+STAGE 4 AST    : MutateOp(verb='simulate', room='kitchen', device='temp', expr=UnitLit(number=30.0, unit='C'))
+STAGE 5 result : kitchen.temp is now 30C.  Rule fired: when kitchen temp &gt; 80F then set kitchen fan to on
+                 (80F is converted to 26.67C before comparing, so 30C &gt; 26.67C is true)</code></pre>
+<div class="box note"><p><strong>Functional core, imperative shell.</strong> After step 2, the state of the house is a <em>value</em> (<code>HomeState</code>). A command reads the current value and builds a new one. The shell (<code>Environment</code>) does the only two side effects: it saves the new value to disk, then makes it current.</p></div>
+</section>
+
+<!-- ============================================================ COMPAT -->
+<section id="compat">
+<h2>Compatibility with Task B (<code>docs/TaskA_TaskB_Compat.txt</code>)</h2>
+<table>
+  <tr><th>#</th><th>Teammate's requirement</th><th>Where</th><th>Status</th></tr>
+  <tr><td>1</td><td>Keep rising-edge latches and rule deletion; store <code>(rule, was_true)</code> inside the immutable <code>HomeState</code></td><td>Step 2</td><td><span class="status done">done</span>: <code>HomeState.rules</code> is a tuple of <code>(RuleOp, was_true)</code> pairs</td></tr>
+  <tr><td>2</td><td><code>run_command(history, raw_text)</code> lives in <code>controller/getResponseForUser.py</code>, so <code>module/</code> never imports <code>controller/</code></td><td>Step 6</td><td><span class="status todo">todo</span></td></tr>
+  <tr><td>3</td><td>Structured fields on <code>ScopeError</code>, <code>MutabilityError</code>, <code>DomusTypeError</code>, so Task B's <code>_type()</code> can delete its regexes</td><td>Step 3</td><td><span class="status done">done</span>: every error has <code>err.fields</code> (see the <a href="#fields">field table</a>). Messages are unchanged, so Hung can switch over at his own pace</td></tr>
+  <tr><td>4</td><td>Op attributes and room/device <code>kind</code> + <code>dtype</code> stay readable for <code>vocabulary_from_env()</code></td><td>Steps 1–2</td><td><span class="status done">done</span>: <code>env.rooms[room][name].kind/.dtype</code> still work; all Op field names are unchanged</td></tr>
+</table>
+</section>
+
+<!-- ============================================================ STEP 1 -->
+<section id="step1">
+<h2>Step 1: frozen AST nodes <span class="status done">done</span></h2>
+<p><strong>File:</strong> <code>module/ASTUtils.py</code></p>
+
+<h3>Purpose</h3>
+<p>The AST is the output of stage 4. Once the visitor builds it, nothing should change it. In v1, every node was a plain class with writable attributes, so any code could edit a parsed command after the fact. Making nodes <code>@dataclass(frozen=True)</code> makes that impossible. It also gives <strong>value equality</strong> for free: two nodes with the same fields are <code>==</code>, which is what "the same rule" means.</p>
+
+<h3>What changed</h3>
+<div class="pair">
+<div><p class="label">Before (v1)</p>
+<pre><code>class DeviceRef(Expr):
+    def __init__(self, room, device):
+        self.room = room
+        self.device = device</code></pre></div>
+<div><p class="label">After</p>
+<pre><code>@dataclass(frozen=True)
+class DeviceRef(Expr):
+    room: str
+    device: str</code></pre></div>
+</div>
+<p>Every node follows the same pattern: <code>UnitLit</code>, <code>BoolLit</code>, <code>DeviceRef</code>, <code>BinExpr</code>, <code>DeclareOp</code>, <code>MutateOp</code>, <code>RuleOp</code>, <code>DeleteRuleOp</code>, <code>QueryOp</code>, <code>ShowOp</code>. Field names and order are unchanged, so the visitor (<code>ASTGeneration.py</code>, Task B's file) builds nodes exactly as before. Helpers such as <code>__str__</code>, <code>to_dict()</code>, <code>RuleOp.text</code>, <code>to_state()</code> and <code>from_state()</code> are unchanged.</p>
+
+<p class="label">Cleaning input at construction time</p>
+<pre><code>@dataclass(frozen=True)
+class UnitLit(Expr):
+    number: float
+    unit: str
+
+    def __post_init__(self):
+        unit = self.unit.upper()
+        if unit not in self.DTYPES:
+            raise ValueError("unknown unit %r" % self.unit)
+        # Frozen: the only way to clean up fields is during construction.
+        object.__setattr__(self, "unit", unit)
+        object.__setattr__(self, "number", float(self.number))</code></pre>
+<p><code>object.__setattr__</code> inside <code>__post_init__</code> is the standard Python way to set a field on a frozen dataclass while it is being built. After construction, the node is sealed.</p>
+
+<p class="label">Duplicate rules are found by value equality</p>
+<div class="pair">
+<div><p class="label">Before</p>
+<pre><code>if any(r.to_state() == op.to_state() for r in self.rules):</code></pre></div>
+<div><p class="label">After</p>
+<pre><code>if op in self.rules:      # value equality of frozen nodes</code></pre></div>
+</div>
+
+<p class="label">The v1 bridge: <code>action()</code> / <code>to_dict()</code></p>
+<pre><code>class Op:
+    def action(self, env):
+        reply = dict({"ok": True, "op": type(self).__name__}, **self._run(env))
+        # Bridge for v1 callers that do `op.action(env)` then `op.to_dict()`.
+        # The reply is not a field: it is not part of the tree and not compared.
+        object.__setattr__(self, "result", reply)
+        return reply</code></pre>
+<div class="box warn"><p><strong>Why the bridge exists.</strong> Both controllers (the one on local <code>main</code> and Hung's on <code>origin/main</code>) call <code>op.action(env)</code> and then <code>op.to_dict()</code>. In v1 that worked by storing the reply on the node, which a frozen node can't do. Rather than edit Task B's controller in step 1, <code>action()</code> now <em>returns</em> the reply and also attaches it under a name that is <strong>not a dataclass field</strong>. It is therefore not part of the tree, and <code>==</code> ignores it (see the test <code>test_running_an_op_does_not_change_its_equality</code>). It goes away in step 6, when <code>run_command</code> uses the returned value directly.</p></div>
+
+<h3>Edge cases handled</h3>
+<table>
+  <tr><th>Edge case</th><th>What happens now</th><th>Proof</th></tr>
+  <tr><td>Code tries to change a parsed node (<code>rule.device = "alarm"</code>)</td><td>Raises <code>FrozenInstanceError</code></td><td><code>test_nodes_cannot_be_changed</code></td></tr>
+  <tr><td><code>UnitLit(20, "c")</code> vs <code>UnitLit(20.0, "C")</code></td><td>Cleaned in <code>__post_init__</code>, so they are equal</td><td><code>test_equal_fields_mean_equal_nodes</code></td></tr>
+  <tr><td>Unknown unit, e.g. <code>UnitLit(5, "X")</code></td><td>Still a <code>ValueError</code>, as in v1</td><td>unchanged behaviour</td></tr>
+  <tr><td>The visitor passes <code>names</code> as a list (mutable)</td><td>Converted to a tuple, so the frozen node holds no mutable container</td><td><code>test_declare_names_become_a_tuple</code></td></tr>
+  <tr><td>The same rule typed twice</td><td>Found by <code>op in self.rules</code> → <code>Rule Error</code> (same message as v1)</td><td>existing duplicate-rule pipeline tests</td></tr>
+  <tr><td>Running an op attaches its reply</td><td>Not a field, so equality and the tree are unaffected</td><td><code>test_running_an_op_does_not_change_its_equality</code></td></tr>
+  <tr><td>Inspector dumps (<code>describe_ast</code> in Task B, <code>inspect_command</code> in Task C) read <code>vars(node)</code></td><td>Still works: no <code>__slots__</code> are used, and both already skip the key <code>result</code></td><td>Task B and Task C suites pass</td></tr>
+</table>
+</section>
+
+<!-- ============================================================ STEP 2 -->
+<section id="step2">
+<h2>Step 2: immutable <code>HomeState</code> <span class="status done">done</span></h2>
+<p><strong>File:</strong> <code>module/utilFunction.py</code></p>
+
+<h3>Purpose</h3>
+<p>In v1 the house <em>was</em> the <code>Environment</code>: a dict of rooms, a list of rules and a parallel list <code>_latched</code>, all edited in place. Step 2 makes the house a <strong>value</strong>. Old values never change, so Undo (keep the old value) and What-If (build a value and don't save it) become trivial in later steps.</p>
+
+<h3>The new data</h3>
+<pre><code>@dataclass(frozen=True)
+class Device:
+    kind: str                 # 'sensor' | 'actuator'
+    dtype: str                # 'temp' | 'time' | 'bool'
+    value: float | bool       # Celsius | seconds | on/off
+
+
+@dataclass(frozen=True)
+class HomeState:
+    """rooms: {room: {name: Device}}.  rules: ((RuleOp, was_true), ...)
+    was_true is the rule's edge-trigger latch: its condition at the last evaluation."""
+    rooms: MappingProxyType = field(default_factory=dict)
+    rules: tuple = ()
+
+    def __post_init__(self):
+        object.__setattr__(self, "rooms", _freeze_rooms(self.rooms))
+        object.__setattr__(self, "rules", tuple(self.rules))</code></pre>
+<p><code>MappingProxyType</code> is the standard library's read-only view of a dict. <code>_freeze_rooms</code> <em>copies</em> the input before wrapping it, so the caller's dict can't leak changes in later.</p>
+<pre><code>def _freeze_rooms(rooms):
+    """Copy into read-only mappings, so no one can edit the house in place."""
+    return MappingProxyType({room: MappingProxyType(dict(devices))
+                             for room, devices in rooms.items()})</code></pre>
+
+<h3>Changing the house = building a new one</h3>
+<pre><code>    def with_devices(self, room, names, device):
+        rooms = dict(self.rooms)
+        rooms[room] = dict(rooms.get(room, {}), **{name: device for name in names})
+        return replace(self, rooms=rooms)
+
+    def with_value(self, room, name, value):
+        device = replace(self.rooms[room][name], value=value)
+        return self.with_devices(room, [name], device)
+
+    def with_rule(self, rule, was_true):
+        return replace(self, rules=self.rules + ((rule, was_true),))
+
+    def without_rule(self, index):
+        """index is 0-based. The rule and its latch leave together."""
+        return replace(self, rules=self.rules[:index] + self.rules[index + 1:])</code></pre>
+<p><code>dataclasses.replace(obj, field=new)</code> returns a <em>copy</em> with one field changed. Only the changed room's dict is rebuilt; the other rooms and every unchanged <code>Device</code> are shared with the old state. Sharing is safe because none of them can change (this is called <em>structural sharing</em>).</p>
+
+<h3>Latches live inside the state (compat #1)</h3>
+<div class="pair">
+<div><p class="label">Before: two parallel lists</p>
+<pre><code>self.rules = [...]
+self._latched = [...]
+...
+removed = self.rules.pop(op.index - 1)
+self._latched.pop(op.index - 1)   # must not forget!</code></pre></div>
+<div><p class="label">After: one tuple of pairs</p>
+<pre><code>rules: ((RuleOp, was_true), ...)
+...
+self.state.without_rule(op.index - 1)
+# the pair leaves as one item</code></pre></div>
+</div>
+<p>Your v1 commit <code>4ab5c96</code> had to remember to pop the latch whenever a rule was deleted. With pairs, a rule and its latch can't drift apart, because they are one item.</p>
+
+<h3>Evaluation reads a given state</h3>
+<p>Because the state is now a value, not a place, <code>lookup</code>, <code>type_of</code> and <code>evaluate</code> became module functions that take the state to read. This matters when rules fire: they must read the <em>new</em> state that the <code>simulate</code> just built, which isn't current yet. The <code>isinstance</code> chains stay for now; step 3 turns them into <code>match</code>/<code>case</code>.</p>
+<pre><code>def evaluate(state, e):
+    """Value of an expression, with implicit unit coercion (F-&gt;C, m-&gt;s)."""
+    if isinstance(e, UnitLit):
+        return e.normalized
+    if isinstance(e, BoolLit):
+        return e.value
+    if isinstance(e, DeviceRef):
+        return lookup(state, e.room, e.device).value
+    left, right = evaluate(state, e.left), evaluate(state, e.right)
+    return {"+": lambda: left + right, ... }[e.op]()</code></pre>
+
+<h3>Firing rules threads the state through</h3>
+<pre><code>def fire_rules(state):
+    """Edge-triggered: a rule runs only when its condition goes false -&gt; true.
+    One pass, in registration order; later rules see the effects of earlier ones.
+    Returns (next_state, fired)."""
+    fired, rules = [], []
+    for rule, was_true in state.rules:
+        now = bool(evaluate(state, rule.cond))
+        if now and not was_true:
+            new = evaluate(state, rule.expr)
+            dev = state.rooms[rule.room][rule.device]
+            fired.append({...})
+            state = state.with_value(rule.room, rule.device, new)
+        rules.append((rule, now))
+    return replace(state, rules=rules), fired</code></pre>
+<p>Each firing produces a new state, and the next rule evaluates against it, so "later rules see the effects of earlier ones" still holds. This loop is a <em>fold</em> over the rules; step 4 rewrites it with <code>filter</code> + <code>reduce</code>.</p>
+
+<h3><code>Environment</code> is now the shell</h3>
+<pre><code>class Environment:
+    """Imperative shell: the current HomeState plus the Database."""
+
+    def __init__(self, db=None):
+        self.db = db if db is not None else Database(None)
+        state = HomeState.from_dict(self.db.load())
+        # Latches are recomputed from current values, so a reload never re-fires.
+        self.state = replace(state, rules=[(rule, bool(evaluate(state, rule.cond)))
+                                           for rule, _ in state.rules])
+
+    def _commit(self, state):
+        """Save first, then switch: if saving fails, the current state is untouched."""
+        self.db.save(state.to_dict())
+        self.state = state</code></pre>
+<p>Each handler (<code>declare</code>, <code>mutate</code>, <code>add_rule</code>, <code>delete_rule</code>) keeps its v1 checks and messages word for word. Only the last line changed: instead of editing dicts, it builds the next state and calls <code>_commit</code>. For example, <code>mutate</code>:</p>
+<pre><code>        state = self.state.with_value(op.room, op.device, self.evaluate(op.expr))
+        triggered = []
+        if op.verb == "simulate":
+            state, triggered = fire_rules(state)
+        self._commit(state)</code></pre>
+
+<h3>Read-only views, plus v1 compatibility</h3>
+<pre><code>    @property
+    def rooms(self):
+        return self.state.rooms
+
+    @property
+    def rules(self):
+        return tuple(rule for rule, _ in self.state.rules)
+
+    @property
+    def _latched(self):
+        return tuple(was_true for _, was_true in self.state.rules)
+
+    # v1 compatibility: ui/studio.py assigns rooms, then rules, then _latched.
+    @rooms.setter ...   @rules.setter ...   @_latched.setter ...</code></pre>
+<p>Task B's <code>vocabulary_from_env()</code> and Task C's UI keep reading <code>env.rooms</code>, <code>env.rules</code> and <code>env._latched</code>. Task C's <code>Studio.commit()</code> also <em>assigns</em> those three in that order, so they have setters. Each setter replaces <code>self.state</code> with a new value; nothing is edited in place. They can be removed in step 8, once the UI uses the new API.</p>
+
+<h3>Edge cases handled</h3>
+<table>
+  <tr><th>Edge case</th><th>What happens now</th><th>Proof</th></tr>
+  <tr><td>A command runs; is the previous state still intact?</td><td>Yes, untouched (device values and latches)</td><td><code>test_old_state_is_unchanged_after_a_command</code></td></tr>
+  <tr><td>Code writes <code>env.rooms["kitchen"]["fan"] = ...</code> or <code>device.value = ...</code></td><td><code>TypeError</code> / <code>FrozenInstanceError</code></td><td><code>test_rooms_and_devices_are_read_only</code></td></tr>
+  <tr><td>Caller keeps a reference to the dict it passed to <code>HomeState(...)</code> and edits it</td><td>No effect: <code>_freeze_rooms</code> copies before wrapping</td><td><code>test_caller_dict_cannot_leak_into_the_state</code></td></tr>
+  <tr><td>Deleting rule 1 when rule 2 has a different latch</td><td>Rule 2 keeps its own latch (pairs move together)</td><td><code>test_each_rule_keeps_its_latch_after_a_delete</code>, plus v1 <code>test_deleting_a_rule_keeps_other_latches_aligned</code></td></tr>
+  <tr><td>Saving to disk fails (disk full, permissions)</td><td>v1 had already edited memory, so memory and disk disagreed. Now <code>_commit</code> saves first and switches only after success, so the current state is unchanged</td><td><code>test_failed_save_keeps_the_current_state</code></td></tr>
+  <tr><td>A rejected command (type, scope or mutability error)</td><td>Nothing changes: the error is raised before any new state is committed</td><td>v1 rejection tests, <code>test_failed_commands_are_not_persisted</code></td></tr>
+  <tr><td><code>copy.deepcopy(env)</code> (how Task C's What-If preview works today). <code>MappingProxyType</code> can't be deep-copied</td><td><code>HomeState.__deepcopy__</code> returns itself. Copying an immutable value is pointless, and the clone then builds its own new states</td><td><code>test_copying_a_state_returns_the_same_object</code>, Task C UI suite</td></tr>
+  <tr><td>One <code>define actuator fan, alarm ...</code> declares several devices with the same value</td><td>One shared <code>Device</code> object. In v1 that would have been a bug (editing one edits all); immutable objects can be shared safely</td><td><code>test_id_list_declares_every_device</code></td></tr>
+  <tr><td>Reloading a saved house</td><td>Latches are not saved. They are recomputed from current values on load, so nothing re-fires (your v1 rule)</td><td><code>test_reloading_saved_state_does_not_refire</code></td></tr>
+  <tr><td>Edge-trigger behaviour in general</td><td>Identical to v1: fires once per rising edge, re-arms when false, a rule registered while true waits</td><td>the 5 v1 edge-trigger tests from your commit <code>4ab5c96</code></td></tr>
+  <tr><td>Saved JSON format</td><td>Unchanged (<code>HomeState.to_dict()</code> writes the same shape), so existing <code>domus_state.json</code> files still load</td><td>persistence tests</td></tr>
+</table>
+
+<div class="box bad"><p><strong>Intentional break: in-place mutation of <code>env.rules</code>.</strong> <code>env.rules</code> is now a tuple. Code that edited the list in place (<code>env.rules.clear()</code>) now fails loudly. In v1 it was a hidden bug, because clearing <code>rules</code> without clearing <code>_latched</code> misaligned the latches. Two test files do this; see <a href="#team">Notes for teammates</a>.</p></div>
+</section>
+
+<!-- ============================================================ STEPS 3-8 -->
+<section id="step3">
+<h2>Step 3: pure core <span class="status done">done</span></h2>
+<p><strong>Files:</strong> <code>module/ASTUtils.py</code> (unit conversion), <code>module/utilFunction.py</code> (results, evaluator, error fields)</p>
+
+<h3>Purpose</h3>
+<p>Step 2 made the <em>data</em> immutable. Step 3 makes the <em>functions</em> that read it pure: same input, same output, no side effects, and no exceptions for ordinary mistakes. A failed check becomes a value (<code>Err</code>), like a successful one (<code>Ok</code>). That is what step 4's <code>step(state, op) -&gt; Ok | Err</code> needs. Four course checkmarks land here: <strong>pattern matching</strong> (<code>match</code>/<code>case</code>), <strong>recursion</strong> (<code>extract_refs</code>, <code>eval_expr</code>), <strong>currying</strong> (<code>convert_unit</code>) and <strong>first-class functions</strong> (the operator table).</p>
+
+<h3>3a. Results: <code>Ok</code> / <code>Err</code></h3>
+<pre><code>@dataclass(frozen=True)
+class Ok:
+    value: object
+
+    def then(self, f):
+        """Pass the value on to the next check."""
+        return f(self.value)
+
+
+@dataclass(frozen=True)
+class Err:
+    error: DomusError
+
+    def then(self, f):
+        """Skip the remaining checks: the first error wins."""
+        return self</code></pre>
+<p><code>then</code> chains checks into a pipeline. On <code>Ok</code> it calls the next function; on <code>Err</code> it returns itself, so the remaining steps are skipped. That gives "the first error wins" without any <code>if</code>. The shell converts back to exceptions for v1 callers:</p>
+<pre><code>def unwrap(result):
+    """Shell helper: Ok -&gt; its value, Err -&gt; raise (v1 callers expect exceptions)."""
+    match result:
+        case Ok(value):
+            return value
+        case Err(error):
+            raise error</code></pre>
+<p><code>case Ok(value)</code> both tests the type and pulls the field out. Dataclasses support this automatically.</p>
+
+<h3>3b. Pattern matching replaces <code>isinstance</code> chains</h3>
+<div class="pair">
+<div><p class="label">Before (step 2)</p>
+<pre><code>def evaluate(state, e):
+    if isinstance(e, UnitLit):
+        return e.normalized
+    if isinstance(e, BoolLit):
+        return e.value
+    if isinstance(e, DeviceRef):
+        return lookup(state, e.room, e.device).value
+    left, right = evaluate(state, e.left), evaluate(state, e.right)
+    return {"+": lambda: left + right,
+            ... 8 lambdas ...}[e.op]()</code></pre></div>
+<div><p class="label">After</p>
+<pre><code>def eval_expr(state, e):
+    """Value of a checked expression, in internal units (F-&gt;C, m-&gt;s)."""
+    match e:
+        case UnitLit():
+            return e.normalized
+        case BoolLit(value):
+            return value
+        case DeviceRef(room, device):
+            return state.rooms[room][device].value
+        case BinExpr(op, left, right):
+            return OPERATORS[op](eval_expr(state, left),
+                                 eval_expr(state, right))</code></pre></div>
+</div>
+<p>Each <code>case</code> mirrors one alternative of the grammar's <code>atom</code>/<code>expr</code> rules, so the evaluator reads like the grammar. <code>BinExpr</code> recurses into both children. That is <strong>structural recursion</strong>: the function's shape follows the tree's shape.</p>
+<p><code>OPERATORS</code> is a table of <strong>first-class functions</strong>. Python's <code>operator</code> module gives each symbol as a function value:</p>
+<pre><code>OPERATORS = {"+": operator.add, "-": operator.sub,
+             "&gt;": operator.gt, "&lt;": operator.lt, "&gt;=": operator.ge, "&lt;=": operator.le,
+             "==": operator.eq, "!=": operator.ne}</code></pre>
+<div class="box note"><p><strong>Why <code>eval_expr</code> doesn't return a result:</strong> it only runs on expressions that already passed <code>check_expr</code>. Checking and evaluating are separate phases, as in a compiler: static checks first, then evaluation. So <code>eval_expr</code> can't meet an undeclared device or a type mismatch, and stays a plain function.</p></div>
+
+<h3>3c. Scope pass, then type pass</h3>
+<pre><code>def extract_refs(e):
+    """Every DeviceRef in an expression, left to right (recursive)."""
+    match e:
+        case DeviceRef():
+            return (e,)
+        case BinExpr(_, left, right):
+            return extract_refs(left) + extract_refs(right)
+        case _:
+            return ()
+
+
+def check_scope(state, e):
+    """Ok(e) if every device the expression reads is declared, else the first Err."""
+    lookups = (lookup(state, ref.room, ref.device) for ref in extract_refs(e))   # lazy
+    return next(filter(lambda r: isinstance(r, Err), lookups), Ok(e))
+
+
+def check_expr(state, e):
+    """Scope pass, then type pass. Ok(dtype) or the first Err."""
+    return check_scope(state, e).then(lambda _: type_of(state, e))</code></pre>
+<p><code>lookups</code> is a <strong>generator</strong>, so nothing runs until it is asked for. <code>filter</code> is lazy too, and <code>next(..., Ok(e))</code> pulls only until the first <code>Err</code>. Lookups after the first missing device are never performed. If none fail, the default <code>Ok(e)</code> comes back.</p>
+<p><code>type_of</code> now returns <code>Ok(dtype)</code> or <code>Err(DomusTypeError)</code>. A nested pattern handles both children:</p>
+<pre><code>        case BinExpr(op, left, right):
+            match type_of(state, left), type_of(state, right):
+                case Err() as failed, _:
+                    return failed
+                case _, Err() as failed:
+                    return failed
+                case Ok(lt), Ok(rt):
+                    return _binary_type(e, lt, rt)</code></pre>
+
+<h3>3d. Curried unit conversion</h3>
+<pre><code>def convert_unit(from_u):
+    """Curried: convert_unit("F")("C")(212) == 100.0.
+    Each call fixes one argument, so convert_unit("F")("C") is a reusable converter."""
+    def to(to_u):
+        if UNIT_DTYPES[from_u] != UNIT_DTYPES[to_u]:
+            raise ValueError("cannot convert %s to %s" % (from_u, to_u))
+        return lambda value: _FROM_BASE[to_u](_TO_BASE[from_u](value))
+    return to</code></pre>
+<p>Every conversion goes through the base unit (C or S): <code>_TO_BASE</code> and <code>_FROM_BASE</code> are tables of small lambdas. The two places that used to hard-code formulas now use it:</p>
+<div class="pair">
+<div><p class="label"><code>UnitLit.normalized</code> (input side)</p>
+<pre><code>return convert_unit(self.unit)(BASE_UNITS[self.dtype])(self.number)</code></pre></div>
+<div><p class="label"><code>format_value</code> (output side)</p>
+<pre><code>base = BASE_UNITS[dtype]
+shown = QUERY_UNITS[unit] if unit else base
+suffix = shown if dtype == "temp" else shown.lower()
+return fmt_num(convert_unit(base)(shown)(value)) + suffix</code></pre></div>
+</div>
+<p>It lives in <code>ASTUtils.py</code> because <code>UnitLit</code> needs it, and <code>ASTUtils</code> must not import <code>utilFunction</code> (that would be a circular import).</p>
+
+<h3 id="fields">3e. Structured error fields (compat #3)</h3>
+<pre><code>class DomusError(Exception):
+    """`message` is the technical text. `fields` holds the same facts as data,
+    so the coach can read them instead of parsing the message."""
+    label = "Error"
+
+    def __init__(self, message, **fields):
+        super().__init__(message)
+        self.message = message
+        self.fields = fields</code></pre>
+<p>Every message is <strong>word for word the same as before</strong>, so Hung's regexes keep working until he switches. Type names in the fields are the display names (<code>"Temp"</code>, <code>"Time"</code>, <code>"Bool"</code>), the same keys his <code>_NOUN</code> table already uses.</p>
+<table>
+  <tr><th>Error</th><th><code>fields["reason"]</code></th><th>Other fields</th><th>Replaces in <code>getResponseForUser.py</code></th></tr>
+  <tr><td rowspan="3"><code>ScopeError</code></td><td><code>unknown_room</code></td><td><code>room</code>, <code>device</code> (None for a room query)</td><td rowspan="2"><code>_targets</code> loop guesses which name failed</td></tr>
+  <tr><td><code>unknown_device</code></td><td><code>room</code>, <code>device</code></td></tr>
+  <tr><td><code>duplicate</code></td><td><code>room</code>, <code>device</code></td><td><code>_DUPLICATE</code> regex</td></tr>
+  <tr><td rowspan="2"><code>MutabilityError</code></td><td><code>read_only</code></td><td><code>room</code>, <code>device</code>, <code>verb</code> = <code>set</code> | <code>rule</code></td><td rowspan="2">reading <code>op.verb</code> / Op class name</td></tr>
+  <tr><td><code>not_sensor</code></td><td><code>room</code>, <code>device</code>, <code>verb</code> = <code>simulate</code></td></tr>
+  <tr><td rowspan="5"><code>DomusTypeError</code></td><td><code>mismatch</code></td><td><code>op</code>, <code>left</code>, <code>left_type</code>, <code>right</code>, <code>right_type</code></td><td><code>_BINARY</code></td></tr>
+  <tr><td><code>bool_math</code></td><td><code>op</code>, <code>expr</code></td><td><code>_BOOL_MATH</code></td></tr>
+  <tr><td><code>wrong_value</code></td><td><code>room</code>, <code>device</code>, <code>expected</code>, <code>got</code></td><td><code>_WRONG_VALUE</code></td></tr>
+  <tr><td><code>not_boolean</code></td><td><code>got</code></td><td><code>_NOT_BOOLEAN</code></td></tr>
+  <tr><td><code>unit</code></td><td><code>room</code>, <code>device</code>, <code>expected</code>, <code>unit</code></td><td>(new: query in the wrong unit)</td></tr>
+  <tr><td rowspan="2"><code>RuleError</code></td><td><code>duplicate</code></td><td><code>index</code></td><td>-</td></tr>
+  <tr><td><code>missing</code></td><td><code>index</code>, <code>count</code></td><td>-</td></tr>
+</table>
+<p>Example: in Hung's <code>_type()</code>, <code>m = _BINARY.search(msg); symbol, t1, a, t2, b = m.groups()</code> becomes <code>f = err.fields</code> and <code>if f.get("reason") == "mismatch": f["op"], f["left_type"], f["left"], ...</code>.</p>
+
+<h3>The shell's side: <code>Environment</code></h3>
+<pre><code>    # ---- the pure core, unwrapped (Err becomes an exception here) ----------
+    def lookup(self, room, device):
+        return unwrap(lookup(self.state, room, device))
+
+    def type_of(self, e):
+        return unwrap(check_expr(self.state, e))
+
+    def evaluate(self, e):
+        return eval_expr(self.state, e)</code></pre>
+<p>The handlers are otherwise unchanged in step 3. They still raise mutability and rule errors directly, now with <code>fields</code>. Step 4 moves those checks into the pure <code>step()</code> as well.</p>
+
+<h3>Edge cases handled</h3>
+<table>
+  <tr><th>Edge case</th><th>What happens now</th><th>Proof</th></tr>
+  <tr><td>An expression has a scope error <em>and</em> a type error, e.g. <code>kitchen temp + 5m + attic x</code></td><td><strong>Behaviour change:</strong> v1 reported whichever it hit first while walking the tree (here the type error). Now the scope pass runs first, so it is always the <code>ScopeError</code>. This matches the documented order (scope → mutability → types) and the compiler order taught in class</td><td><code>test_scope_is_checked_before_types</code>. All of Hung's 231 pipeline tests still pass</td></tr>
+  <tr><td>Two undeclared devices in one expression</td><td>The first one (left to right) is reported; the later lookups never run (lazy <code>filter</code>/<code>next</code>)</td><td><code>test_check_scope_returns_the_first_missing_device</code></td></tr>
+  <tr><td>A failed check in the middle of a chain</td><td><code>Err.then</code> skips every later step</td><td><code>test_err_skips_the_rest_of_the_chain</code></td></tr>
+  <tr><td>Converting between dimensions (<code>convert_unit("C")("M")</code>)</td><td><code>ValueError</code> as soon as both units are known, before any number is given. The type checker already prevents this for user input; this guards programming mistakes</td><td><code>test_convert_unit_is_curried</code></td></tr>
+  <tr><td>Floating-point results of the new converter</td><td>Same formulas in the same order as v1 (<code>(x - 32) * 5 / 9</code>, <code>x * 9 / 5 + 32</code>), so stored values and displays are bit-for-bit identical</td><td>all v1 unit and display tests</td></tr>
+  <tr><td>Evaluating the same expression twice</td><td>Same result, state untouched</td><td><code>test_eval_expr_is_pure</code></td></tr>
+  <tr><td>Error message text</td><td>Unchanged for every error</td><td><code>test_messages_are_unchanged</code>, plus Hung's coaching tests</td></tr>
+  <tr><td>Every error shape listed in the field table</td><td>Has exactly the documented fields</td><td><code>StructuredErrorTests</code> (4 tests)</td></tr>
+</table>
+</section>
+
+<section id="step4">
+<h2>Step 4: <code>step(state, op)</code> <span class="status todo">next</span></h2>
+<p><strong>Plan:</strong> one pure transition <code>step(state, op) -&gt; Ok((next_state, events)) | Err(error)</code>. Rules compile into closures <code>(predicate, transform)</code>; firing uses a lazy generator plus <code>filter</code>/<code>reduce</code>.</p>
+</section>
+
+<section id="step5">
+<h2>Step 5: thin <code>Environment</code> <span class="status todo">todo</span></h2>
+<p><strong>Plan:</strong> <code>Environment</code> methods delegate to <code>step()</code>, turn <code>Err</code> back into exceptions for v1 callers, and keep <code>_commit</code> as the only side effect.</p>
+</section>
+
+<section id="step6">
+<h2>Step 6: facades + Exporter <span class="status todo">todo</span></h2>
+<p><strong>Plan:</strong> <code>run_command(history, raw_text)</code> in the controller (compat #2); <code>preview_what_if(state, room, sensor, value)</code>; <code>module/Exporter.py</code> with <code>export_home_assistant_yaml(state)</code>, starting from Task C's <code>ui/export.py</code> mapping. Remove the step 1 <code>result</code> bridge.</p>
+</section>
+
+<section id="step7">
+<h2>Step 7: tests <span class="status todo">todo</span></h2>
+<p><strong>Plan:</strong> purity (same input → same output, input untouched), Undo, What-If non-persistence, YAML export.</p>
+</section>
+
+<section id="step8">
+<h2>Step 8: hand-off <span class="status todo">todo</span></h2>
+<p><strong>Plan:</strong> with Task C, replace <code>deepcopy</code>/setters in <code>ui/studio.py</code> with the new API, then drop the v1 compatibility setters.</p>
+</section>
+
+<!-- ============================================================ VERIFY -->
+<section id="verify">
+<h2>How to verify</h2>
+<pre><code># from the repo root (PowerShell)
+.\.venv\Scripts\python.exe parserAnalyzer/run.py test                 # core: semantics + pipeline
+.\.venv\Scripts\python.exe -m unittest discover -s tests/ui -v         # UI (only on branches that have ui/)
+.\.venv\Scripts\python.exe -m unittest discover -s parserAnalyzer/tests -k HomeState -v   # just the step 2 tests
+.\.venv\Scripts\python.exe -m unittest discover -s parserAnalyzer/tests -k FrozenAst -v   # just the step 1 tests
+.\.venv\Scripts\python.exe -m unittest discover -s parserAnalyzer/tests -k PureCore -k StructuredError -v   # step 3</code></pre>
+<p class="label">Results after step 3 (2026-12-22, on <code>thinh-branch</code>, based on <code>origin/main</code>)</p>
+<table>
+  <tr><th>Code base</th><th>Result</th></tr>
+  <tr><td><code>thinh-branch</code> (Hung's Task B + steps 1–3)</td><td>243 tests: 240 pass, 1 skipped, 2 errors. Both errors are Hung's <code>self.env.rules.clear()</code> lines (see notes). With that fix applied, they become his 2 older failures, which also fail without this work</td></tr>
+  <tr><td><code>origin/feature/task-c-studio</code> + steps 1–3 + one-line fix</td><td>100/100 core, 17 UI (16 pass, 1 skipped as before)</td></tr>
+</table>
+<p class="label">Results after steps 1–2 (2026-12-22)</p>
+<table>
+  <tr><th>Code base</th><th>Result</th></tr>
+  <tr><td>Local <code>main</code> (Task C UI) + steps 1–2</td><td>88 core tests: 87 pass, 1 fails (the <code>== []</code> line, see below). UI: 11/11 pass</td></tr>
+  <tr><td><code>origin/feature/task-c-studio</code> + steps 1–2 + one-line fix</td><td>88/88 core, 17 UI (16 pass, 1 skipped as before)</td></tr>
+  <tr><td><code>origin/main</code> (Hung's Task B) + steps 1–2 + one-line fix</td><td>231 tests: 229 pass, 1 skipped, 2 fail. <strong>The same 2 fail on untouched <code>origin/main</code></strong> (pre-existing, see below)</td></tr>
+</table>
+</section>
+
+<!-- ============================================================ TEAM -->
+<section id="team">
+<h2>Notes for teammates</h2>
+
+<h3>Hung (Task B), <code>parserAnalyzer/tests/test_pipeline.py</code> on <code>origin/main</code></h3>
+<ol>
+  <li><strong>Two lines need changing</strong> (lines 1182 and 1220). <code>env.rules</code> is immutable now:
+<pre><code>self.env.rules.clear()      →      self.env.rules = ()</code></pre>
+  The new form also resets the latches; the old one silently left them misaligned.</li>
+  <li><strong>Compat #3 is ready</strong> (step 3). Every engine error now has <code>err.fields</code>; see the <a href="#fields">field table</a>. Messages are unchanged, so the regexes in <code>_type()</code>/<code>_scope()</code> keep working until you switch. <code>module.utilFunction.extract_refs(expr)</code> also does the same job as your <code>_refs()</code> helper, if you want to reuse it (controller importing module is fine; compat #2 only forbids the reverse).</li>
+  <li><strong>Two tests fail already, without this work:</strong> <code>test_rule_condition_on_a_device_named_switch_with_a_comparison</code> and <code>test_a_room_less_verb_named_device_on_the_right_of_a_comparison</code>. Each loops over several phrasings. From the second pass on, the rule is registered while its condition is <em>already true</em> (the switch is still on from the previous pass; "fan off == switch off" is true at once). Under the agreed edge-triggered semantics, such a rule waits for the next false → true change, so it does not fire. The tests assume level-triggered firing, which compat #1 rules out. Fix: make the condition false before registering in each pass (for example <code>turn off kitchen switch</code> first), then make it true.</li>
+</ol>
+
+<h3>phucan08 (Task C), <code>parserAnalyzer/tests/test_pipeline.py</code> on <code>feature/task-c-studio</code></h3>
+<pre><code>self.assertEqual(self.env.rules, [])      →      self.assertEqual(self.env.rules, ())</code></pre>
+<p><code>ui/studio.py</code> works unchanged for now: <code>deepcopy</code>, <code>_save()</code> and assigning <code>rooms</code>/<code>rules</code>/<code>_latched</code> are all supported. In step 8 it can switch to <code>env.state</code> and the new preview API.</p>
+
+<h3>For whoever updates <code>PROJECT_SPEC.md</code> §6 Status and §9 Changelog</h3>
+<pre><code>§6 Implemented and verified:
+| module/ASTUtils.py (frozen AST), module/utilFunction.py (immutable HomeState,
+  latches inside state, save-then-switch commit) | test_semantics.py: 10 new tests
+  (FrozenAstTests, HomeStateTests) + 12 for step 3 (PureCoreTests, StructuredErrorTests);
+  full suite passes except noted test_pipeline lines |
+
+§9 Changelog:
+- 2026-12-22 — Task A step 3: pure eval_expr / type_of with match-case and Ok/Err results;
+  recursive extract_refs with a lazy scope pass before the type pass; curried
+  convert_unit; structured `fields` on every engine error (compat #3), messages unchanged.
+- 2026-12-22 — Task A steps 1–2: AST nodes are frozen dataclasses with value equality;
+  house state is an immutable HomeState with (rule, was_true) latch pairs; Environment
+  is now a shell that saves the next state before switching to it.</code></pre>
+</section>
+
+<!-- ============================================================ GLOSSARY -->
+<section id="glossary">
+<h2>Glossary (for the defense)</h2>
+<table>
+  <tr><th>Term</th><th>Meaning here</th></tr>
+  <tr><td>Frozen dataclass</td><td><code>@dataclass(frozen=True)</code>: fields can't be reassigned after construction. Python generates <code>__init__</code>, <code>__repr__</code> and <code>__eq__</code>.</td></tr>
+  <tr><td>Value equality</td><td>Two objects are equal when their fields are equal, not when they are the same object. Used to detect duplicate rules.</td></tr>
+  <tr><td>Immutable state / snapshot</td><td><code>HomeState</code>: a complete picture of the house that never changes. A command produces a new one.</td></tr>
+  <tr><td>Structural sharing</td><td>A new state reuses every unchanged part of the old one. Safe only because the parts are immutable.</td></tr>
+  <tr><td>Functional core, imperative shell</td><td>Pure logic computes new values; one thin outer layer does the side effects (disk, UI).</td></tr>
+  <tr><td>Edge-triggered rule</td><td>Fires only when its condition changes from false to true, not every time it is true. The latch <code>was_true</code> remembers the last value.</td></tr>
+  <tr><td><code>MappingProxyType</code></td><td>Standard-library read-only view of a dict: reading works, writing raises <code>TypeError</code>.</td></tr>
+  <tr><td>Pure function</td><td>Same input always gives the same output, and nothing outside it changes. <code>eval_expr</code>, <code>type_of</code>, <code>check_expr</code>.</td></tr>
+  <tr><td>Result type (<code>Ok</code>/<code>Err</code>)</td><td>An error returned as a value instead of thrown. <code>then</code> chains checks; the first <code>Err</code> skips the rest.</td></tr>
+  <tr><td>Structural pattern matching</td><td><code>match</code>/<code>case</code> (Python 3.10+): test an object's shape and pull out its fields in one step.</td></tr>
+  <tr><td>Currying / partial application</td><td>A function of several arguments taken one at a time: <code>convert_unit("F")("C")(212)</code>. Stopping early gives a reusable function.</td></tr>
+  <tr><td>First-class function</td><td>A function used as a value: stored in a dict (<code>OPERATORS</code>), passed to <code>filter</code>, returned from <code>convert_unit</code>.</td></tr>
+  <tr><td>Lazy evaluation</td><td>Work done only when its result is asked for: the generator in <code>check_scope</code> stops at the first error.</td></tr>
+  <tr><td><code>dataclasses.replace</code></td><td>Copy a dataclass with some fields changed: the immutable way to "update".</td></tr>
+</table>
+</section>
+</main>
+</div>
+</body>
+</html>

@@ -24,6 +24,26 @@ def fmt_num(x):
     return "0" if text in ("", "-0") else text
 
 
+# ------------------------------------------------------------------------ units
+UNIT_DTYPES = {"C": "temp", "F": "temp", "S": "time", "M": "time"}
+BASE_UNITS = {"temp": "C", "time": "S"}            # internal units
+
+_TO_BASE = {"C": lambda x: x, "F": lambda x: (x - 32) * 5 / 9,
+            "S": lambda x: x, "M": lambda x: x * 60}
+_FROM_BASE = {"C": lambda x: x, "F": lambda x: x * 9 / 5 + 32,
+              "S": lambda x: x, "M": lambda x: x / 60}
+
+
+def convert_unit(from_u):
+    """Curried: convert_unit("F")("C")(212) == 100.0.
+    Each call fixes one argument, so convert_unit("F")("C") is a reusable converter."""
+    def to(to_u):
+        if UNIT_DTYPES[from_u] != UNIT_DTYPES[to_u]:
+            raise ValueError("cannot convert %s to %s" % (from_u, to_u))
+        return lambda value: _FROM_BASE[to_u](_TO_BASE[from_u](value))
+    return to
+
+
 # ----------------------------------------------------------------- expressions
 class Expr:
     def to_dict(self):
@@ -36,11 +56,9 @@ class UnitLit(Expr):
     number: float
     unit: str
 
-    DTYPES = {"C": "temp", "F": "temp", "S": "time", "M": "time"}
-
     def __post_init__(self):
         unit = self.unit.upper()
-        if unit not in self.DTYPES:
+        if unit not in UNIT_DTYPES:
             raise ValueError("unknown unit %r" % self.unit)
         # Frozen: the only way to clean up fields is during construction.
         object.__setattr__(self, "unit", unit)
@@ -48,16 +66,12 @@ class UnitLit(Expr):
 
     @property
     def dtype(self):
-        return self.DTYPES[self.unit]
+        return UNIT_DTYPES[self.unit]
 
     @property
     def normalized(self):
         """Value in the internal unit (Celsius or seconds)."""
-        if self.unit == "F":
-            return (self.number - 32) * 5 / 9
-        if self.unit == "M":
-            return self.number * 60
-        return self.number
+        return convert_unit(self.unit)(BASE_UNITS[self.dtype])(self.number)
 
     def __str__(self):
         return fmt_num(self.number) + self.unit
