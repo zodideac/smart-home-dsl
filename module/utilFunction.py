@@ -1,28 +1,30 @@
 """Stage 5: semantic verification, domain logic and storage glue.
 
-`HomeState` is an immutable snapshot of the house: the Symbol Table
-(rooms -> devices) plus the registered rules and their edge-trigger latches.
-A command never edits a HomeState; it builds a new one.
+Functional core
+  `HomeState` is an immutable snapshot of the house: the Symbol Table
+  (rooms -> devices) plus the registered rules and their edge-trigger latches.
+  `step(state, op)` is the one pure transition: Ok((next_state, reply)) or Err(error).
+  For every command it
+    1. looks the room/device up            (Scope check      -> ScopeError)
+    2. checks hardware mutability          (set vs simulate  -> MutabilityError)
+    3. statically type-checks expressions  (Temp/Time/Bool   -> DomusTypeError)
+    4. coerces units (F->C, m->s) and builds the next HomeState
+    5. after a `simulate`, fires `when` rules whose condition just became true (edge-triggered)
 
-`Environment` is the imperative shell: it holds the current HomeState and the
-Database. Every Op hands itself to the matching Environment method, which
-
-  1. looks the room/device up            (Scope check      -> ScopeError)
-  2. checks hardware mutability          (set vs simulate  -> MutabilityError)
-  3. statically type-checks expressions  (Temp/Time/Bool   -> DomusTypeError)
-  4. coerces units (F->C, m->s) and builds the next HomeState
-  5. after a `simulate`, fires `when` rules whose condition just became true (edge-triggered)
-  6. saves the next state, then makes it current, and returns a dict for the chat bubble.
+Imperative shell
+  `Environment` holds the current HomeState and the Database. It runs `step`,
+  saves the next state, then makes it current.
 
 All checks run BEFORE the next state is built, so a rejected command changes nothing.
 """
 import operator
 from dataclasses import dataclass, field, replace
+from functools import reduce
 from types import MappingProxyType
 
 from module.ASTUtils import (ARITH_OPS, BASE_UNITS, ORDER_OPS, TYPE_NAMES, UNIT_DTYPES,
-                             BinExpr, BoolLit, DeviceRef, RuleOp, UnitLit, convert_unit,
-                             fmt_num)
+                             BinExpr, BoolLit, DeclareOp, DeleteRuleOp, DeviceRef, MutateOp,
+                             QueryOp, RuleOp, ShowOp, UnitLit, convert_unit, fmt_num)
 from module.Database import Database
 
 QUERY_UNITS = {"celsius": "C", "fahrenheit": "F", "seconds": "S", "minutes": "M"}
@@ -251,21 +253,44 @@ def eval_expr(state, e):
     raise TypeError("unknown expression %r" % (e,))
 
 
+# ------------------------------------------------------------------ rules
+def compile_rule(rule):
+    """Turn a rule's AST into two closures over it:
+    predicate(state) -> bool (when to fire), transform(state) -> state (what it does)."""
+    def predicate(state):
+        return bool(eval_expr(state, rule.cond))
+
+    def transform(state):
+        return state.with_value(rule.room, rule.device, eval_expr(state, rule.expr))
+
+    return predicate, transform
+
+
 def fire_rules(state):
     """Edge-triggered: a rule runs only when its condition goes false -> true.
     One pass, in registration order; later rules see the effects of earlier ones.
     Returns (next_state, fired)."""
-    fired, rules = [], []
-    for rule, was_true in state.rules:
-        now = bool(eval_expr(state, rule.cond))
+    def visit(acc, pair):
+        current, latches, fired = acc
+        rule, was_true = pair
+        predicate, transform = compile_rule(rule)
+        now = predicate(current)
         if now and not was_true:
-            new = eval_expr(state, rule.expr)
-            dev = state.rooms[rule.room][rule.device]
-            fired.append({"rule": rule.text, "target": "%s.%s" % (rule.room, rule.device),
-                          "value": format_value(dev.dtype, new), "changed": dev.value != new})
-            state = state.with_value(rule.room, rule.device, new)
-        rules.append((rule, now))
-    return replace(state, rules=rules), fired
+            after = transform(current)
+            fired += (_fired(rule, current, after),)
+            current = after
+        return current, latches + (now,), fired
+
+    end, latches, fired = reduce(visit, state.rules, (state, (), ()))
+    rules = zip((rule for rule, _ in state.rules), latches)
+    return replace(end, rules=rules), list(fired)
+
+
+def _fired(rule, before, after):
+    old = before.rooms[rule.room][rule.device]
+    new = after.rooms[rule.room][rule.device]
+    return {"rule": rule.text, "target": "%s.%s" % (rule.room, rule.device),
+            "value": format_value(new.dtype, new.value), "changed": old.value != new.value}
 
 
 def format_value(dtype, value, unit=None):
@@ -276,6 +301,183 @@ def format_value(dtype, value, unit=None):
     shown = QUERY_UNITS[unit] if unit else base
     suffix = shown if dtype == "temp" else shown.lower()
     return fmt_num(convert_unit(base)(shown)(value)) + suffix
+
+
+def _row(name, dev):
+    return {"name": name, "kind": dev.kind, "type": TYPE_NAMES[dev.dtype],
+            "value": format_value(dev.dtype, dev.value)}
+
+
+def _wrong_value(room, device, expected, got, by_rule):
+    template = ("%s.%s holds %s, but the rule sets it to %s." if by_rule
+                else "%s.%s holds %s, but the value given is %s.")
+    return Err(DomusTypeError(template % (room, device, TYPE_NAMES[expected], TYPE_NAMES[got]),
+                              reason="wrong_value", room=room, device=device,
+                              expected=TYPE_NAMES[expected], got=TYPE_NAMES[got]))
+
+
+# ------------------------------------------------------------------ step
+def step(state, op):
+    """The pure transition: Ok((next_state, reply)) or Err(error).
+    Read-only commands return the same state object they were given."""
+    match op:
+        case DeclareOp():
+            return _declare(state, op)
+        case MutateOp():
+            return _mutate(state, op)
+        case RuleOp():
+            return _add_rule(state, op)
+        case DeleteRuleOp():
+            return _delete_rule(state, op)
+        case QueryOp():
+            return _query(state, op)
+        case ShowOp():
+            return _show(state, op)
+    raise TypeError("unknown command %r" % (op,))
+
+
+def _declare(state, op):
+    def no_duplicates(dtype):
+        existing = state.rooms.get(op.room, {})
+        clash = next((name for i, name in enumerate(op.names)
+                      if name in existing or name in op.names[:i]), None)
+        if clash is not None:
+            return Err(ScopeError("Device '%s' is already declared in room '%s'." % (clash, op.room),
+                                  reason="duplicate", room=op.room, device=clash))
+        return Ok(dtype)
+
+    def add(dtype):
+        # One Device shared by every name is safe: it can never change.
+        device = Device(op.kind, dtype, eval_expr(state, op.expr))
+        names = ["%s.%s" % (op.room, n) for n in op.names]
+        return Ok((state.with_devices(op.room, op.names, device),
+                   {"declared": names, "message": "Declared %s %s (%s)." % (
+                       op.kind, ", ".join(names), TYPE_NAMES[dtype])}))
+
+    return check_expr(state, op.expr).then(no_duplicates).then(add)
+
+
+def _mutate(state, op):
+    target = "%s.%s" % (op.room, op.device)
+    where = {"room": op.room, "device": op.device, "verb": op.verb}
+
+    def mutable(dev):
+        if op.verb == "set" and dev.kind != "actuator":
+            return Err(MutabilityError("%s is a read-only sensor. Use 'simulate' to change it." % target,
+                                       reason="read_only", **where))
+        if op.verb == "simulate" and dev.kind != "sensor":
+            return Err(MutabilityError(
+                "%s is an actuator. 'simulate' only applies to sensors; use 'set'." % target,
+                reason="not_sensor", **where))
+        return Ok(dev)
+
+    def value_fits(dev):
+        return check_expr(state, op.expr).then(
+            lambda vtype: Ok(dev) if vtype == dev.dtype
+            else _wrong_value(op.room, op.device, dev.dtype, vtype, by_rule=False))
+
+    def apply(dev):
+        after = state.with_value(op.room, op.device, eval_expr(state, op.expr))
+        after, triggered = fire_rules(after) if op.verb == "simulate" else (after, [])
+        shown = format_value(dev.dtype, after.rooms[op.room][op.device].value)
+        lines = ["%s is now %s." % (target, shown)] + ["Rule fired: %s" % t["rule"] for t in triggered]
+        return Ok((after, {"changed": target, "value": shown, "triggered": triggered,
+                           "message": "\n".join(lines)}))
+
+    return lookup(state, op.room, op.device).then(mutable).then(value_fits).then(apply)
+
+
+def _add_rule(state, op):
+    def is_condition(ctype):
+        if ctype != "bool":
+            return Err(DomusTypeError(
+                "A rule condition must be a comparison or Bool, not %s." % TYPE_NAMES[ctype],
+                reason="not_boolean", got=TYPE_NAMES[ctype]))
+        return lookup(state, op.room, op.device)
+
+    def actuator(dev):
+        if dev.kind != "actuator":
+            return Err(MutabilityError(
+                "%s.%s is a read-only sensor; a rule can only 'set' actuators." % (op.room, op.device),
+                reason="read_only", room=op.room, device=op.device, verb="rule"))
+        return Ok(dev)
+
+    def value_fits(dev):
+        return check_expr(state, op.expr).then(
+            lambda vtype: Ok(dev) if vtype == dev.dtype
+            else _wrong_value(op.room, op.device, dev.dtype, vtype, by_rule=True))
+
+    def not_duplicate(_):
+        rules = [rule for rule, _ in state.rules]
+        if op in rules:           # value equality of frozen nodes
+            index = rules.index(op) + 1
+            return Err(RuleError("That rule is already registered (rule %d)." % index,
+                                 reason="duplicate", index=index))
+        return Ok(op)
+
+    def add(_):
+        predicate, _transform = compile_rule(op)
+        # Registering never fires; a rule that is already true waits for its
+        # next false -> true transition.
+        after = state.with_rule(op, predicate(state))
+        index = len(after.rules)
+        return Ok((after, {"rule": op.text, "index": index,
+                           "message": "Rule %d registered: %s" % (index, op.text)}))
+
+    return (check_expr(state, op.cond).then(is_condition).then(actuator)
+            .then(value_fits).then(not_duplicate).then(add))
+
+
+def _delete_rule(state, op):
+    count = len(state.rules)
+    if not 1 <= op.index <= count:
+        return Err(RuleError("Rule %d does not exist (there are %d rules)." % (op.index, count),
+                             reason="missing", index=op.index, count=count))
+    removed, _ = state.rules[op.index - 1]
+    return Ok((state.without_rule(op.index - 1),
+               {"deleted": removed.text,
+                "message": "Rule %d deleted: %s" % (op.index, removed.text)}))
+
+
+def _query(state, op):
+    if op.device is None:
+        if op.room not in state.rooms:
+            return Err(ScopeError("Room '%s' is not declared." % op.room,
+                                  reason="unknown_room", room=op.room, device=None))
+        devices = [_row(n, d) for n, d in state.rooms[op.room].items()]
+        lines = ["Status of %s:" % op.room] + [
+            "- %s (%s) = %s" % (d["name"], d["kind"], d["value"]) for d in devices]
+        return Ok((state, {"room": op.room, "devices": devices, "message": "\n".join(lines)}))
+
+    def in_unit(dev):
+        if op.unit is not None and UNIT_DTYPES[QUERY_UNITS[op.unit]] != dev.dtype:
+            return Err(DomusTypeError("%s.%s holds %s and cannot be shown in %s." % (
+                op.room, op.device, TYPE_NAMES[dev.dtype], op.unit),
+                reason="unit", room=op.room, device=op.device,
+                expected=TYPE_NAMES[dev.dtype], unit=op.unit))
+        shown = format_value(dev.dtype, dev.value, op.unit)
+        return Ok((state, {"room": op.room, "device": op.device, "value": shown,
+                           "message": "%s %s is %s." % (op.room, op.device, shown)}))
+
+    return lookup(state, op.room, op.device).then(in_unit)
+
+
+def _show(state, op):
+    if op.target == "devices":
+        devices = [dict(_row(n, d), room=r)
+                   for r, ds in state.rooms.items() for n, d in ds.items()]
+        lines = ["- %s.%s (%s) = %s" % (d["room"], d["name"], d["kind"], d["value"])
+                 for d in devices] or ["No devices declared yet."]
+        return Ok((state, {"devices": devices, "message": "\n".join(lines)}))
+    if op.target == "rules":
+        texts = [rule.text for rule, _ in state.rules]
+        lines = ["%d. %s" % (i, t) for i, t in enumerate(texts, 1)] or ["No rules registered yet."]
+        return Ok((state, {"rules": texts, "message": "\n".join(lines)}))
+    symbols = [{"room": r, "name": n, "kind": d.kind, "type": TYPE_NAMES[d.dtype]}
+               for r, ds in state.rooms.items() for n, d in ds.items()]
+    lines = ["- %s.%s : %s %s" % (sym["room"], sym["name"], sym["kind"], sym["type"])
+             for sym in symbols] or ["Symbol table is empty."]
+    return Ok((state, {"symbols": symbols, "message": "\n".join(lines)}))
 
 
 # ----------------------------------------------------------------- environment
@@ -326,123 +528,30 @@ class Environment:
     def evaluate(self, e):
         return eval_expr(self.state, e)
 
-    # ---- Op handlers --------------------------------------------------------
+    # ---- Op handlers: each runs the pure step, then commits -----------------
     def declare(self, op):
-        dtype = self.type_of(op.expr)
-        value = self.evaluate(op.expr)
-        existing, seen = self.rooms.get(op.room, {}), set()
-        for name in op.names:
-            if name in existing or name in seen:
-                raise ScopeError("Device '%s' is already declared in room '%s'." % (name, op.room),
-                                 reason="duplicate", room=op.room, device=name)
-            seen.add(name)
-        # One Device shared by every name is safe: it can never change.
-        self._commit(self.state.with_devices(op.room, op.names, Device(op.kind, dtype, value)))
-        names = ["%s.%s" % (op.room, n) for n in op.names]
-        return {"declared": names,
-                "message": "Declared %s %s (%s)." % (op.kind, ", ".join(names), TYPE_NAMES[dtype])}
+        return self._apply(op)
 
     def mutate(self, op):
-        dev = self.lookup(op.room, op.device)
-        target = "%s.%s" % (op.room, op.device)
-        where = {"room": op.room, "device": op.device, "verb": op.verb}
-        if op.verb == "set" and dev.kind != "actuator":
-            raise MutabilityError("%s is a read-only sensor. Use 'simulate' to change it." % target,
-                                  reason="read_only", **where)
-        if op.verb == "simulate" and dev.kind != "sensor":
-            raise MutabilityError("%s is an actuator. 'simulate' only applies to sensors; use 'set'." % target,
-                                  reason="not_sensor", **where)
-        vtype = self.type_of(op.expr)
-        if vtype != dev.dtype:
-            raise DomusTypeError("%s holds %s, but the value given is %s." % (
-                target, TYPE_NAMES[dev.dtype], TYPE_NAMES[vtype]),
-                reason="wrong_value", room=op.room, device=op.device,
-                expected=TYPE_NAMES[dev.dtype], got=TYPE_NAMES[vtype])
-        state = self.state.with_value(op.room, op.device, self.evaluate(op.expr))
-        triggered = []
-        if op.verb == "simulate":
-            state, triggered = fire_rules(state)
-        self._commit(state)
-        shown = format_value(dev.dtype, state.rooms[op.room][op.device].value)
-        lines = ["%s is now %s." % (target, shown)]
-        lines += ["Rule fired: %s" % t["rule"] for t in triggered]
-        return {"changed": target, "value": shown, "triggered": triggered,
-                "message": "\n".join(lines)}
+        return self._apply(op)
 
     def add_rule(self, op):
-        ctype = self.type_of(op.cond)
-        if ctype != "bool":
-            raise DomusTypeError("A rule condition must be a comparison or Bool, not %s." % TYPE_NAMES[ctype],
-                                 reason="not_boolean", got=TYPE_NAMES[ctype])
-        dev = self.lookup(op.room, op.device)
-        if dev.kind != "actuator":
-            raise MutabilityError("%s.%s is a read-only sensor; a rule can only 'set' actuators." % (
-                op.room, op.device), reason="read_only", room=op.room, device=op.device, verb="rule")
-        vtype = self.type_of(op.expr)
-        if vtype != dev.dtype:
-            raise DomusTypeError("%s.%s holds %s, but the rule sets it to %s." % (
-                op.room, op.device, TYPE_NAMES[dev.dtype], TYPE_NAMES[vtype]),
-                reason="wrong_value", room=op.room, device=op.device,
-                expected=TYPE_NAMES[dev.dtype], got=TYPE_NAMES[vtype])
-        if op in self.rules:      # value equality of frozen nodes
-            index = self.rules.index(op) + 1
-            raise RuleError("That rule is already registered (rule %d)." % index,
-                            reason="duplicate", index=index)
-        # Registering never fires; a rule that is already true waits for its
-        # next false -> true transition.
-        self._commit(self.state.with_rule(op, bool(self.evaluate(op.cond))))
-        return {"rule": op.text, "index": len(self.rules),
-                "message": "Rule %d registered: %s" % (len(self.rules), op.text)}
+        return self._apply(op)
 
     def delete_rule(self, op):
-        if not 1 <= op.index <= len(self.rules):
-            raise RuleError("Rule %d does not exist (there are %d rules)." % (
-                op.index, len(self.rules)), reason="missing", index=op.index, count=len(self.rules))
-        removed = self.rules[op.index - 1]
-        self._commit(self.state.without_rule(op.index - 1))
-        return {"deleted": removed.text,
-                "message": "Rule %d deleted: %s" % (op.index, removed.text)}
+        return self._apply(op)
 
     def query(self, op):
-        if op.device is None:
-            if op.room not in self.rooms:
-                raise ScopeError("Room '%s' is not declared." % op.room,
-                                 reason="unknown_room", room=op.room, device=None)
-            devices = [self._row(n, d) for n, d in self.rooms[op.room].items()]
-            lines = ["Status of %s:" % op.room] + [
-                "- %s (%s) = %s" % (d["name"], d["kind"], d["value"]) for d in devices]
-            return {"room": op.room, "devices": devices, "message": "\n".join(lines)}
-        dev = self.lookup(op.room, op.device)
-        if op.unit is not None and UNIT_DTYPES[QUERY_UNITS[op.unit]] != dev.dtype:
-            raise DomusTypeError("%s.%s holds %s and cannot be shown in %s." % (
-                op.room, op.device, TYPE_NAMES[dev.dtype], op.unit),
-                reason="unit", room=op.room, device=op.device,
-                expected=TYPE_NAMES[dev.dtype], unit=op.unit)
-        shown = format_value(dev.dtype, dev.value, op.unit)
-        return {"room": op.room, "device": op.device, "value": shown,
-                "message": "%s %s is %s." % (op.room, op.device, shown)}
+        return self._apply(op)
 
     def show(self, op):
-        if op.target == "devices":
-            devices = [dict(self._row(n, d), room=r)
-                       for r, ds in self.rooms.items() for n, d in ds.items()]
-            lines = ["- %s.%s (%s) = %s" % (d["room"], d["name"], d["kind"], d["value"])
-                     for d in devices] or ["No devices declared yet."]
-            return {"devices": devices, "message": "\n".join(lines)}
-        if op.target == "rules":
-            texts = [r.text for r in self.rules]
-            lines = ["%d. %s" % (i, t) for i, t in enumerate(texts, 1)] or ["No rules registered yet."]
-            return {"rules": texts, "message": "\n".join(lines)}
-        symbols = [{"room": r, "name": n, "kind": d.kind, "type": TYPE_NAMES[d.dtype]}
-                   for r, ds in self.rooms.items() for n, d in ds.items()]
-        lines = ["- %s.%s : %s %s" % (s["room"], s["name"], s["kind"], s["type"])
-                 for s in symbols] or ["Symbol table is empty."]
-        return {"symbols": symbols, "message": "\n".join(lines)}
+        return self._apply(op)
 
-    # ---- helpers ------------------------------------------------------------
-    def _row(self, name, dev):
-        return {"name": name, "kind": dev.kind, "type": TYPE_NAMES[dev.dtype],
-                "value": format_value(dev.dtype, dev.value)}
+    def _apply(self, op):
+        state, reply = unwrap(step(self.state, op))
+        if state is not self.state:          # read-only commands write nothing
+            self._commit(state)
+        return reply
 
     def snapshot(self):
         """Read-only view for the GUI's live status panel."""

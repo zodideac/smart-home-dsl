@@ -58,8 +58,8 @@
   <a href="#step1">1. Frozen AST <span class="tag done">done</span></a>
   <a href="#step2">2. HomeState <span class="tag done">done</span></a>
   <a href="#step3">3. Pure core <span class="tag done">done</span></a>
-  <a href="#step4">4. step() <span class="tag todo">next</span></a>
-  <a href="#step5">5. Thin Environment <span class="tag todo">todo</span></a>
+  <a href="#step4">4. step() <span class="tag done">done</span></a>
+  <a href="#step5">5. One entry + Undo <span class="tag todo">next</span></a>
   <a href="#step6">6. Facades + Exporter <span class="tag todo">todo</span></a>
   <a href="#step7">7. Tests <span class="tag todo">todo</span></a>
   <a href="#step8">8. Hand-off <span class="tag todo">todo</span></a>
@@ -81,8 +81,8 @@
   <tr><td>1</td><td>AST nodes become frozen dataclasses</td><td><code>module/ASTUtils.py</code></td><td><span class="status done">done</span></td></tr>
   <tr><td>2</td><td>Immutable <code>HomeState</code>, latches inside it; <code>Environment</code> holds a state value</td><td><code>module/utilFunction.py</code></td><td><span class="status done">done</span></td></tr>
   <tr><td>3</td><td>Pure <code>eval_expr</code>/type checking with <code>match</code>/<code>case</code>, recursive <code>extract_refs</code>, curried <code>convert_unit</code>, <code>Ok</code>/<code>Err</code>, structured error fields</td><td><code>module/ASTUtils.py</code>, <code>module/utilFunction.py</code></td><td><span class="status done">done</span></td></tr>
-  <tr><td>4</td><td><code>step(state, op) -&gt; Ok((state, events)) | Err(error)</code>; rule closures, <code>filter</code>/<code>reduce</code>, lazy generators</td><td><code>module/utilFunction.py</code></td><td><span class="status todo">next</span></td></tr>
-  <tr><td>5</td><td><code>Environment</code> becomes a thin wrapper around <code>step()</code> + <code>Database</code></td><td><code>module/utilFunction.py</code></td><td><span class="status todo">todo</span></td></tr>
+  <tr><td>4</td><td><code>step(state, op) -&gt; Ok((state, events)) | Err(error)</code>; rule closures, <code>filter</code>/<code>reduce</code>, lazy generators</td><td><code>module/utilFunction.py</code></td><td><span class="status done">done</span></td></tr>
+  <tr><td>5</td><td><code>Environment</code> gets one entry point (<code>run(op)</code>) instead of six handlers, plus a history of states for Undo</td><td><code>module/utilFunction.py</code>, <code>module/ASTUtils.py</code></td><td><span class="status todo">next</span></td></tr>
   <tr><td>6</td><td><code>run_command</code>, <code>preview_what_if</code>, <code>export_home_assistant_yaml</code></td><td><code>module/Exporter.py</code>, controller (with Task B)</td><td><span class="status todo">todo</span></td></tr>
   <tr><td>7</td><td>Tests for purity, Undo, What-If, YAML</td><td><code>parserAnalyzer/tests/test_semantics.py</code></td><td><span class="status todo">todo</span></td></tr>
   <tr><td>8</td><td>Swap the UI's <code>deepcopy</code> adapter for the new API; spec Status/Changelog</td><td>with Task C</td><td><span class="status todo">todo</span></td></tr>
@@ -521,13 +521,119 @@ return fmt_num(convert_unit(base)(shown)(value)) + suffix</code></pre></div>
 </section>
 
 <section id="step4">
-<h2>Step 4: <code>step(state, op)</code> <span class="status todo">next</span></h2>
-<p><strong>Plan:</strong> one pure transition <code>step(state, op) -&gt; Ok((next_state, events)) | Err(error)</code>. Rules compile into closures <code>(predicate, transform)</code>; firing uses a lazy generator plus <code>filter</code>/<code>reduce</code>.</p>
+<h2>Step 4: <code>step(state, op)</code> <span class="status done">done</span></h2>
+<p><strong>File:</strong> <code>module/utilFunction.py</code></p>
+
+<h3>Purpose</h3>
+<p>Before step 4, the command logic still lived in <code>Environment</code> methods that raised exceptions and committed to disk as they went. Step 4 moves all of it into <strong>one pure function</strong>:</p>
+<pre><code>step(state, op)  -&gt;  Ok((next_state, reply))  |  Err(error)</code></pre>
+<p>Given a house and a command, it returns the next house and the chat reply, or the reason it refused. It never touches disk or the screen. That makes What-If ("run <code>step</code>, don't commit") and Undo ("keep the old state") straightforward, and every command is testable without a database. The FP checkmarks here are <strong>closures</strong> and <strong>higher-order functions</strong> (<code>compile_rule</code>) and <strong>fold</strong> (<code>reduce</code>), plus the step 3 <code>Ok</code>/<code>Err</code> pipeline used end to end.</p>
+
+<h3>4a. Dispatch by pattern matching</h3>
+<pre><code>def step(state, op):
+    """The pure transition: Ok((next_state, reply)) or Err(error).
+    Read-only commands return the same state object they were given."""
+    match op:
+        case DeclareOp():
+            return _declare(state, op)
+        case MutateOp():
+            return _mutate(state, op)
+        case RuleOp():
+            return _add_rule(state, op)
+        case DeleteRuleOp():
+            return _delete_rule(state, op)
+        case QueryOp():
+            return _query(state, op)
+        case ShowOp():
+            return _show(state, op)</code></pre>
+<p>One <code>case</code> per sentence type in <code>Domus.g4</code> (<code>declareStmt</code>, <code>mutateStmt</code>, <code>ruleStmt</code>, <code>deleteStmt</code>, <code>queryStmt</code>, <code>showStmt</code>). Stage 4 builds the node and stage 5 matches on its shape.</p>
+
+<h3>4b. Each command is a pipeline of checks</h3>
+<p>Every handler is a chain of small pure checks joined by <code>.then</code>. The chain reads in the same order as the semantic rules, and the first failure stops it. Here is <code>set</code>/<code>simulate</code>:</p>
+<pre><code>def _mutate(state, op):
+    ...
+    def mutable(dev):          # sensor vs actuator
+        ...
+    def value_fits(dev):       # Temp / Time / Bool must match the device
+        ...
+    def apply(dev):            # build the next state, fire rules after a simulate
+        after = state.with_value(op.room, op.device, eval_expr(state, op.expr))
+        after, triggered = fire_rules(after) if op.verb == "simulate" else (after, [])
+        ...
+        return Ok((after, {"changed": target, "value": shown, "triggered": triggered, ...}))
+
+    return lookup(state, op.room, op.device).then(mutable).then(value_fits).then(apply)</code></pre>
+<table>
+  <tr><th>Command</th><th>Pipeline (each arrow is <code>.then</code>)</th></tr>
+  <tr><td><code>define</code></td><td><code>check_expr</code> (scope, type) → <code>no_duplicates</code> → <code>add</code></td></tr>
+  <tr><td><code>set</code> / <code>simulate</code></td><td><code>lookup</code> → <code>mutable</code> → <code>value_fits</code> → <code>apply</code> (fires rules after a simulate)</td></tr>
+  <tr><td><code>when … then …</code></td><td><code>check_expr(cond)</code> → <code>is_condition</code> → <code>actuator</code> → <code>value_fits</code> → <code>not_duplicate</code> → <code>add</code></td></tr>
+  <tr><td><code>delete rule n</code></td><td>range check → <code>without_rule</code></td></tr>
+  <tr><td><code>what is …</code></td><td><code>lookup</code> → <code>in_unit</code> (state returned unchanged)</td></tr>
+  <tr><td><code>show …</code></td><td>read only (state returned unchanged)</td></tr>
+</table>
+<p>The order of checks and every message are the same as v1, so error priority hasn't changed.</p>
+
+<h3>4c. Rules compile into closures</h3>
+<pre><code>def compile_rule(rule):
+    """Turn a rule's AST into two closures over it:
+    predicate(state) -&gt; bool (when to fire), transform(state) -&gt; state (what it does)."""
+    def predicate(state):
+        return bool(eval_expr(state, rule.cond))
+
+    def transform(state):
+        return state.with_value(rule.room, rule.device, eval_expr(state, rule.expr))
+
+    return predicate, transform</code></pre>
+<p><code>compile_rule</code> is a <strong>higher-order function</strong>: it returns functions. Each returned function is a <strong>closure</strong>: it remembers <code>rule</code> from the call that created it. The rule's AST becomes behaviour: "when" becomes <code>State -&gt; bool</code>, and "then set" becomes <code>State -&gt; State</code>.</p>
+<div class="box note"><p><strong>Design choice: the state stores rules as AST data, not closures.</strong> Closures are compiled on demand when rules fire or register. Storing functions in <code>HomeState</code> would break three things: JSON saving (functions can't be serialised), value equality (two closures are never <code>==</code>, so duplicate detection would fail), and readable <code>show rules</code> output. Compiling is cheap and pure, so recompiling costs nothing in correctness.</p></div>
+
+<h3>4d. Firing rules is a fold (<code>reduce</code>)</h3>
+<pre><code>def fire_rules(state):
+    def visit(acc, pair):
+        current, latches, fired = acc
+        rule, was_true = pair
+        predicate, transform = compile_rule(rule)
+        now = predicate(current)
+        if now and not was_true:
+            after = transform(current)
+            fired += (_fired(rule, current, after),)
+            current = after
+        return current, latches + (now,), fired
+
+    end, latches, fired = reduce(visit, state.rules, (state, (), ()))
+    rules = zip((rule for rule, _ in state.rules), latches)
+    return replace(end, rules=rules), list(fired)</code></pre>
+<p><code>reduce</code> walks the rules left to right, carrying an accumulator of <em>(house so far, new latches, fired events)</em>. Each rule's predicate is checked against the house <em>as left by the earlier rules</em>. That is exactly the v1 promise: "one pass, in registration order, later rules see the effects of earlier ones".</p>
+<div class="box warn"><p><strong>Why not <code>filter</code> first, then <code>reduce</code>?</strong> The spec sketch suggested <code>(r for r in rules if r.predicate(state))</code> followed by a reduce. That evaluates every predicate against the <em>starting</em> house, before any rule has fired. Then "temp &gt; 80F → fan on" followed by "fan == on → alarm on" would never chain, because the second rule was filtered out while the fan was still off. That would silently change the agreed semantics (compat #1). Order of evaluation is part of a language's meaning, so the check happens <em>inside</em> the fold. <code>filter</code> and laziness are used where they don't change meaning: <code>check_scope</code> (step 3). The test <code>test_later_rules_see_earlier_effects_in_one_pass</code> guards this.</p></div>
+
+<h3>4e. The shell now just runs <code>step</code></h3>
+<pre><code>    def _apply(self, op):
+        state, reply = unwrap(step(self.state, op))
+        if state is not self.state:          # read-only commands write nothing
+            self._commit(state)
+        return reply</code></pre>
+<p><code>declare</code>, <code>mutate</code>, <code>add_rule</code>, <code>delete_rule</code>, <code>query</code> and <code>show</code> are each one line, <code>return self._apply(op)</code>. They exist only because every <code>Op</code> still calls its own method (<code>env.declare(op)</code>, …). Step 5 replaces them with a single entry point.</p>
+
+<h3>Edge cases handled</h3>
+<table>
+  <tr><th>Edge case</th><th>What happens now</th><th>Proof</th></tr>
+  <tr><td>Calling <code>step</code> must not change the house it was given</td><td>The input state is untouched; the result is a new state</td><td><code>test_step_returns_the_next_state_and_leaves_the_input_alone</code></td></tr>
+  <tr><td>Determinism</td><td>Same state + same command gives equal results every time</td><td><code>test_same_input_same_output</code></td></tr>
+  <tr><td>A rejected command</td><td><code>step</code> returns <code>Err</code> (no exception); the shell raises it for v1 callers</td><td><code>test_rejection_is_a_value_not_an_exception</code></td></tr>
+  <tr><td>Queries and <code>show</code></td><td>Return the <em>same</em> state object, so the shell knows to skip saving</td><td><code>test_read_only_commands_return_the_same_state</code></td></tr>
+  <tr><td>A query while the disk is broken</td><td>Still answers, because nothing is written</td><td><code>test_read_only_commands_never_save</code></td></tr>
+  <tr><td>What-If preview</td><td>Run <code>step</code> on the current state and don't commit. Rules fire in the preview and the real house is unchanged</td><td><code>test_what_if_is_just_step_without_commit</code></td></tr>
+  <tr><td>Rule chain in one simulate (A sets the fan, B reacts to the fan)</td><td>Both fire, in order</td><td><code>test_later_rules_see_earlier_effects_in_one_pass</code></td></tr>
+  <tr><td>Chain in the wrong order (B registered before A)</td><td>Single pass: B was checked before A acted, so it waits. Its latch stayed false, so on the next simulate it sees a rising edge and fires</td><td><code>test_rules_are_checked_in_a_single_pass</code></td></tr>
+  <tr><td>A rule's two closures</td><td><code>predicate</code> reads a state; <code>transform</code> returns a new state</td><td><code>test_compile_rule_gives_two_closures</code></td></tr>
+  <tr><td>A rule that sets a device to the value it already has</td><td>Still reported as fired, with <code>"changed": False</code> (as in v1)</td><td><code>_fired</code> compares before/after</td></tr>
+</table>
 </section>
 
 <section id="step5">
-<h2>Step 5: thin <code>Environment</code> <span class="status todo">todo</span></h2>
-<p><strong>Plan:</strong> <code>Environment</code> methods delegate to <code>step()</code>, turn <code>Err</code> back into exceptions for v1 callers, and keep <code>_commit</code> as the only side effect.</p>
+<h2>Step 5: one entry point + Undo history <span class="status todo">next</span></h2>
+<p><strong>Plan:</strong> step 4 already routes every command through <code>step()</code>. Step 5 replaces the six one-line handlers with a single <code>Environment.run(op)</code>, so <code>Op</code> no longer needs to know <code>Environment</code>'s method names. It also adds a bounded history of past <code>HomeState</code> values, so Undo means "commit the previous value". The rest is unchanged: <code>Err</code> becomes an exception at the shell, and <code>_commit</code> stays the only side effect.</p>
 </section>
 
 <section id="step6">
@@ -553,7 +659,14 @@ return fmt_num(convert_unit(base)(shown)(value)) + suffix</code></pre></div>
 .\.venv\Scripts\python.exe -m unittest discover -s tests/ui -v         # UI (only on branches that have ui/)
 .\.venv\Scripts\python.exe -m unittest discover -s parserAnalyzer/tests -k HomeState -v   # just the step 2 tests
 .\.venv\Scripts\python.exe -m unittest discover -s parserAnalyzer/tests -k FrozenAst -v   # just the step 1 tests
-.\.venv\Scripts\python.exe -m unittest discover -s parserAnalyzer/tests -k PureCore -k StructuredError -v   # step 3</code></pre>
+.\.venv\Scripts\python.exe -m unittest discover -s parserAnalyzer/tests -k PureCore -k StructuredError -v   # step 3
+.\.venv\Scripts\python.exe -m unittest discover -s parserAnalyzer/tests -k StepTests -v   # step 4</code></pre>
+<p class="label">Results after step 4 (on <code>thinh-branch</code>)</p>
+<table>
+  <tr><th>Code base</th><th>Result</th></tr>
+  <tr><td><code>thinh-branch</code> (Hung's Task B + steps 1–4)</td><td>252 tests: 249 pass, 1 skipped, 2 errors. Still only Hung's two <code>self.env.rules.clear()</code> lines</td></tr>
+  <tr><td><code>origin/feature/task-c-studio</code> + steps 1–4 + one-line fix</td><td>109/109 core, 17 UI (16 pass, 1 skipped as before)</td></tr>
+</table>
 <p class="label">Results after step 3 (2026-12-22, on <code>thinh-branch</code>, based on <code>origin/main</code>)</p>
 <table>
   <tr><th>Code base</th><th>Result</th></tr>
@@ -591,9 +704,13 @@ return fmt_num(convert_unit(base)(shown)(value)) + suffix</code></pre></div>
 | module/ASTUtils.py (frozen AST), module/utilFunction.py (immutable HomeState,
   latches inside state, save-then-switch commit) | test_semantics.py: 10 new tests
   (FrozenAstTests, HomeStateTests) + 12 for step 3 (PureCoreTests, StructuredErrorTests);
-  full suite passes except noted test_pipeline lines |
+  + 9 for step 4 (StepTests); full suite passes except noted test_pipeline lines |
 
 §9 Changelog:
+- 2026-12-22 — Task A step 4: pure step(state, op) -> Ok((next_state, reply)) | Err(error) dispatched with
+  match-case; each command is an Ok/Err check pipeline; rules compile into
+  (predicate, transform) closures and fire through a reduce fold; Environment
+  handlers just run step() and commit.
 - 2026-12-22 — Task A step 3: pure eval_expr / type_of with match-case and Ok/Err results;
   recursive extract_refs with a lazy scope pass before the type pass; curried
   convert_unit; structured `fields` on every engine error (compat #3), messages unchanged.
@@ -620,6 +737,10 @@ return fmt_num(convert_unit(base)(shown)(value)) + suffix</code></pre></div>
   <tr><td>Currying / partial application</td><td>A function of several arguments taken one at a time: <code>convert_unit("F")("C")(212)</code>. Stopping early gives a reusable function.</td></tr>
   <tr><td>First-class function</td><td>A function used as a value: stored in a dict (<code>OPERATORS</code>), passed to <code>filter</code>, returned from <code>convert_unit</code>.</td></tr>
   <tr><td>Lazy evaluation</td><td>Work done only when its result is asked for: the generator in <code>check_scope</code> stops at the first error.</td></tr>
+  <tr><td>Closure</td><td>A function that remembers variables from where it was created: <code>predicate</code>/<code>transform</code> remember their <code>rule</code>.</td></tr>
+  <tr><td>Higher-order function</td><td>A function that takes or returns functions: <code>compile_rule</code>, <code>reduce</code>, <code>filter</code>, <code>Ok.then</code>.</td></tr>
+  <tr><td>Fold (<code>reduce</code>)</td><td>Combine a sequence into one result by threading an accumulator through it left to right: <code>fire_rules</code> threads the house through the rules.</td></tr>
+  <tr><td>State transition function</td><td><code>step(state, op)</code>: the whole language's meaning as one function from (house, command) to (next house, reply) or an error.</td></tr>
   <tr><td><code>dataclasses.replace</code></td><td>Copy a dataclass with some fields changed: the immutable way to "update".</td></tr>
 </table>
 </section>

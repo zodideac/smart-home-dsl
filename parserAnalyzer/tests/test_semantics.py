@@ -18,7 +18,8 @@ from module.ASTUtils import (DeleteRuleOp, BinExpr, BoolLit, DeclareOp, DeviceRe
 from module.Database import Database
 from module.utilFunction import (Device, DomusTypeError, Environment, Err, HomeState,
                                  MutabilityError, Ok, RuleError, ScopeError, check_expr,
-                                 check_scope, eval_expr, extract_refs, type_of, unwrap)
+                                 check_scope, compile_rule, eval_expr, extract_refs, step,
+                                 type_of, unwrap)
 
 
 def run(env, op):
@@ -612,6 +613,77 @@ class StructuredErrorTests(unittest.TestCase):
             run(env, MutateOp("simulate", "kitchen", "temp", BinExpr("+", UnitLit(20, "C"), UnitLit(5, "M"))))
         self.assertEqual(caught.exception.message,
                          "'+' cannot be applied to Temp (20C) and Time (5M).")
+
+
+class StepTests(unittest.TestCase):
+    """Step 4: step(state, op) is the one pure transition."""
+
+    def test_step_returns_the_next_state_and_leaves_the_input_alone(self):
+        state = kitchen_env().state
+        result = step(state, MutateOp("set", "kitchen", "fan", BoolLit(True)))
+        self.assertIsInstance(result, Ok)
+        after, reply = result.value
+        self.assertEqual(after.rooms["kitchen"]["fan"].value, True)
+        self.assertEqual(state.rooms["kitchen"]["fan"].value, False)
+        self.assertEqual(reply["value"], "on")
+
+    def test_same_input_same_output(self):
+        state, op = kitchen_env().state, MutateOp("simulate", "kitchen", "temp", UnitLit(30, "C"))
+        self.assertEqual(step(state, op).value[0], step(state, op).value[0])
+
+    def test_rejection_is_a_value_not_an_exception(self):
+        result = step(kitchen_env().state, MutateOp("set", "kitchen", "temp", UnitLit(1, "C")))
+        self.assertIsInstance(result, Err)
+        self.assertIsInstance(result.error, MutabilityError)
+
+    def test_read_only_commands_return_the_same_state(self):
+        state = kitchen_env().state
+        for op in (QueryOp("kitchen"), QueryOp("kitchen", "temp"), ShowOp("devices"),
+                   ShowOp("rules"), ShowOp("symbol table")):
+            self.assertIs(step(state, op).value[0], state)
+
+    def test_read_only_commands_never_save(self):
+        env = kitchen_env()
+
+        def broken_save(state):
+            raise OSError("disk full")
+        env.db.save = broken_save
+        self.assertEqual(value(env, "kitchen", "temp"), "20C")       # would raise if it saved
+
+    def test_what_if_is_just_step_without_commit(self):
+        env = kitchen_env()
+        run(env, hot_rule())
+        preview, reply = step(env.state, MutateOp("simulate", "kitchen", "temp", UnitLit(30, "C"))).value
+        self.assertEqual(len(reply["triggered"]), 1)
+        self.assertEqual(preview.rooms["kitchen"]["fan"].value, True)
+        self.assertEqual(value(env, "kitchen", "fan"), "off")         # the real house is unchanged
+
+    def test_compile_rule_gives_two_closures(self):
+        state = kitchen_env().state
+        predicate, transform = compile_rule(hot_rule())
+        self.assertFalse(predicate(state))                             # 20C > 80F is false
+        hot = state.with_value("kitchen", "temp", 30.0)
+        self.assertTrue(predicate(hot))
+        self.assertEqual(transform(hot).rooms["kitchen"]["fan"].value, True)
+
+    def test_later_rules_see_earlier_effects_in_one_pass(self):
+        env = kitchen_env()
+        run(env, hot_rule())                                            # temp > 80F -> fan on
+        run(env, RuleOp(BinExpr("==", DeviceRef("kitchen", "fan"), BoolLit(True)),
+                        "kitchen", "alarm", BoolLit(True)))             # fan on -> alarm on
+        fired = run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(30, "C")))["triggered"]
+        self.assertEqual([t["target"] for t in fired], ["kitchen.fan", "kitchen.alarm"])
+
+    def test_rules_are_checked_in_a_single_pass(self):
+        env = kitchen_env()
+        run(env, RuleOp(BinExpr("==", DeviceRef("kitchen", "fan"), BoolLit(True)),
+                        "kitchen", "alarm", BoolLit(True)))             # checked first
+        run(env, hot_rule())
+        fired = run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(30, "C")))["triggered"]
+        self.assertEqual([t["target"] for t in fired], ["kitchen.fan"])
+        self.assertEqual(value(env, "kitchen", "alarm"), "off")
+        again = run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(31, "C")))["triggered"]
+        self.assertEqual([t["target"] for t in again], ["kitchen.alarm"])   # its edge, next time
 
 
 if __name__ == "__main__":
