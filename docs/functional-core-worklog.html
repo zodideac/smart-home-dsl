@@ -59,8 +59,8 @@
   <a href="#step2">2. HomeState <span class="tag done">done</span></a>
   <a href="#step3">3. Pure core <span class="tag done">done</span></a>
   <a href="#step4">4. step() <span class="tag done">done</span></a>
-  <a href="#step5">5. One entry + Undo <span class="tag todo">next</span></a>
-  <a href="#step6">6. Facades + Exporter <span class="tag todo">todo</span></a>
+  <a href="#step5">5. One entry + Undo <span class="tag done">done</span></a>
+  <a href="#step6">6. Facades + Exporter <span class="tag todo">next</span></a>
   <a href="#step7">7. Tests <span class="tag todo">todo</span></a>
   <a href="#step8">8. Hand-off <span class="tag todo">todo</span></a>
   <a href="#verify">How to verify</a>
@@ -82,8 +82,8 @@
   <tr><td>2</td><td>Immutable <code>HomeState</code>, latches inside it; <code>Environment</code> holds a state value</td><td><code>module/utilFunction.py</code></td><td><span class="status done">done</span></td></tr>
   <tr><td>3</td><td>Pure <code>eval_expr</code>/type checking with <code>match</code>/<code>case</code>, recursive <code>extract_refs</code>, curried <code>convert_unit</code>, <code>Ok</code>/<code>Err</code>, structured error fields</td><td><code>module/ASTUtils.py</code>, <code>module/utilFunction.py</code></td><td><span class="status done">done</span></td></tr>
   <tr><td>4</td><td><code>step(state, op) -&gt; Ok((state, events)) | Err(error)</code>; rule closures, <code>filter</code>/<code>reduce</code>, lazy generators</td><td><code>module/utilFunction.py</code></td><td><span class="status done">done</span></td></tr>
-  <tr><td>5</td><td><code>Environment</code> gets one entry point (<code>run(op)</code>) instead of six handlers, plus a history of states for Undo</td><td><code>module/utilFunction.py</code>, <code>module/ASTUtils.py</code></td><td><span class="status todo">next</span></td></tr>
-  <tr><td>6</td><td><code>run_command</code>, <code>preview_what_if</code>, <code>export_home_assistant_yaml</code></td><td><code>module/Exporter.py</code>, controller (with Task B)</td><td><span class="status todo">todo</span></td></tr>
+  <tr><td>5</td><td><code>Environment</code> gets one entry point (<code>run(op)</code>) instead of six handlers, plus a history of states for Undo</td><td><code>module/utilFunction.py</code>, <code>module/ASTUtils.py</code></td><td><span class="status done">done</span></td></tr>
+  <tr><td>6</td><td><code>run_command</code>, <code>preview_what_if</code>, <code>export_home_assistant_yaml</code></td><td><code>module/Exporter.py</code>, controller (with Task B)</td><td><span class="status todo">next</span></td></tr>
   <tr><td>7</td><td>Tests for purity, Undo, What-If, YAML</td><td><code>parserAnalyzer/tests/test_semantics.py</code></td><td><span class="status todo">todo</span></td></tr>
   <tr><td>8</td><td>Swap the UI's <code>deepcopy</code> adapter for the new API; spec Status/Changelog</td><td>with Task C</td><td><span class="status todo">todo</span></td></tr>
 </table>
@@ -632,12 +632,123 @@ return fmt_num(convert_unit(base)(shown)(value)) + suffix</code></pre></div>
 </section>
 
 <section id="step5">
-<h2>Step 5: one entry point + Undo history <span class="status todo">next</span></h2>
-<p><strong>Plan:</strong> step 4 already routes every command through <code>step()</code>. Step 5 replaces the six one-line handlers with a single <code>Environment.run(op)</code>, so <code>Op</code> no longer needs to know <code>Environment</code>'s method names. It also adds a bounded history of past <code>HomeState</code> values, so Undo means "commit the previous value". The rest is unchanged: <code>Err</code> becomes an exception at the shell, and <code>_commit</code> stays the only side effect.</p>
+<h2>Step 5: one entry point + Undo history <span class="status done">done</span></h2>
+<p><strong>Files:</strong> <code>module/utilFunction.py</code>, <code>module/ASTUtils.py</code></p>
+
+<h3>Purpose</h3>
+<p>Two clean-ups that the pure <code>step()</code> makes possible:</p>
+<ol>
+  <li><strong>Commands become pure data.</strong> Until now, each <code>Op</code> class called a specific <code>Environment</code> method (<code>DeclareOp</code> → <code>env.declare</code>, …). This is the "double dispatch" style of v1. Since <code>step()</code> already picks the behaviour by matching on the node's type, the AST no longer needs to know anything about the interpreter. The six <code>_run</code> methods and the six one-line handlers are gone; <code>Environment.run(op)</code> is the single way in.</li>
+  <li><strong>Undo is "go back to an old value".</strong> Every committed <code>HomeState</code> is kept in an immutable <code>History</code>. Undo commits the previous value. Nothing has to be reversed by hand, because nothing was ever overwritten.</li>
+</ol>
+
+<h3>5a. The AST no longer knows the interpreter</h3>
+<div class="pair">
+<div><p class="label">Before (each node points at a method)</p>
+<pre><code>class DeclareOp(Op):
+    ...
+    def _run(self, env):
+        return env.declare(self)
+
+class MutateOp(Op):
+    ...
+    def _run(self, env):
+        return env.mutate(self)
+# ... and four more</code></pre></div>
+<div><p class="label">After (nodes are only data)</p>
+<pre><code>@dataclass(frozen=True)
+class DeclareOp(Op):
+    kind: str
+    names: tuple
+    room: str
+    expr: Expr
+
+# meaning lives in one place:
+#   step(state, op) -&gt; match op: case DeclareOp(): ...</code></pre></div>
+</div>
+<p>This mirrors the course's pipeline: stage 4 (AST) only <em>describes</em> a program; stage 5 (the interpreter) decides what it <em>means</em>. Adding a new command now needs a grammar rule, a visitor method, a node class and one <code>case</code> in <code>step</code>. <code>Environment</code> doesn't change.</p>
+<p>The v1 bridge <code>op.action(env)</code> / <code>op.to_dict()</code> still exists, because Hung's controller and some tests use it. It now forwards to <code>env.run</code>:</p>
+<pre><code>class Op:
+    """Base command. Commands are pure data: step() in utilFunction.py gives them meaning."""
+
+    def action(self, env):
+        reply = env.run(self)
+        ...</code></pre>
+
+<h3>5b. <code>History</code>: a pure value</h3>
+<pre><code>UNDO_LIMIT = 30
+
+
+@dataclass(frozen=True)
+class History:
+    """Committed states, oldest first. The last one is the current house.
+    Unchanged parts are shared between states, so keeping many is cheap."""
+    states: tuple = (HomeState(),)
+
+    @property
+    def current(self):
+        return self.states[-1]
+
+    @property
+    def can_undo(self):
+        return len(self.states) &gt; 1
+
+    def push(self, state):
+        """Add the next house; the oldest states drop off past UNDO_LIMIT undos."""
+        return History((self.states + (state,))[-(UNDO_LIMIT + 1):])
+
+    def undo(self):
+        """Ok(history without its last state) or Err if there is nothing to undo."""
+        if not self.can_undo:
+            return Err(DomusError("Nothing to undo.", reason="empty_history"))
+        return Ok(History(self.states[:-1]))</code></pre>
+<p><code>History</code> follows the same rules as <code>HomeState</code>: frozen, and every operation returns a new value. That is what step 6's facade <code>run_command(history, raw_text) -&gt; (new_history, reply)</code> will take and return. Keeping 30 houses is cheap because of structural sharing (step 2): consecutive states share every room and device that didn't change.</p>
+
+<h3>5c. The whole shell</h3>
+<pre><code>class Environment:
+    """Imperative shell: the undo History plus the Database.
+    `run(op)` is the only way in; `_commit` is the only side effect."""
+
+    def run(self, op):
+        """Run one command: the pure step, then commit. Raises the DomusError on failure."""
+        state, reply = unwrap(step(self.state, op))
+        if state is not self.state:          # read-only commands write nothing
+            self._commit(self.history.push(state))
+        return dict({"ok": True, "op": type(op).__name__}, **reply)
+
+    def undo(self):
+        """Go back one committed state (latches included). Raises if there is none."""
+        self._commit(unwrap(self.history.undo()))
+        return {"ok": True, "op": "Undo", "message": "Restored the previous home."}
+
+    def _commit(self, history):
+        """Save first, then switch: if saving fails, nothing changes."""
+        self.db.save(history.current.to_dict())
+        self.history = history
+
+    @property
+    def state(self):
+        return self.history.current</code></pre>
+<p>Everything that decides anything lives in the functional core. The shell does three things: call <code>step</code>, write to disk, and replace one reference. It keeps the read-only views (<code>state</code>, <code>rooms</code>, <code>rules</code>, <code>_latched</code>, <code>lookup</code>, <code>snapshot</code>) that Task B and Task C read, and the v1 setters that Task C assigns. Direct assignment goes through <code>History.replace_current</code>, so it makes no undo point.</p>
+<p>Removed from <code>Environment</code>: <code>declare</code>, <code>mutate</code>, <code>add_rule</code>, <code>delete_rule</code>, <code>query</code>, <code>show</code>, <code>_apply</code>, <code>type_of</code>, <code>evaluate</code>. None of them are called outside the engine on any branch. I checked <code>origin/main</code> and <code>feature/task-c-studio</code>; Task C uses only <code>env.lookup</code>, which stays.</p>
+
+<h3>Edge cases handled</h3>
+<table>
+  <tr><th>Edge case</th><th>What happens now</th><th>Proof</th></tr>
+  <tr><td>Undo after a <code>simulate</code> that fired a rule</td><td>The sensor, the actuator <em>and the latch</em> all go back, because latches live inside <code>HomeState</code> (compat #1). Re-running the same simulate fires the rule again. With v1's separate <code>_latched</code> list this would have needed special code</td><td><code>test_undo_restores_latches_so_the_rule_can_fire_again</code></td></tr>
+  <tr><td>Undo with nothing to undo</td><td><code>DomusError</code> with <code>fields == {"reason": "empty_history"}</code></td><td><code>test_nothing_to_undo</code></td></tr>
+  <tr><td>Queries, <code>show</code> and rejected commands</td><td>Create no undo point, so Undo always reverses a real change</td><td><code>test_queries_and_rejected_commands_make_no_undo_point</code></td></tr>
+  <tr><td>Undo, then restart the app</td><td>The undone house is what was saved</td><td><code>test_undo_is_saved</code></td></tr>
+  <tr><td>Saving fails during Undo</td><td>History unchanged (save first, then switch)</td><td><code>test_failed_save_on_undo_keeps_the_history</code></td></tr>
+  <tr><td>A long session</td><td>At most 30 undo steps; older states drop off</td><td><code>test_history_is_bounded</code></td></tr>
+  <tr><td>Code assigns <code>env.rules = ()</code> (Hung's fix) or <code>env.rooms = ...</code> (Task C)</td><td>Replaces the current house without an undo point, as v1 did</td><td><code>test_direct_assignment_makes_no_undo_point</code></td></tr>
+  <tr><td><code>History</code> operations</td><td>Return new values; the original is unchanged</td><td><code>test_history_is_a_pure_value</code></td></tr>
+  <tr><td>Restarting the app</td><td>History starts fresh with only the loaded house: Undo history is per session, not saved. Same as Task C's current Undo</td><td>by design</td></tr>
+</table>
 </section>
 
 <section id="step6">
-<h2>Step 6: facades + Exporter <span class="status todo">todo</span></h2>
+<h2>Step 6: facades + Exporter <span class="status todo">next</span></h2>
 <p><strong>Plan:</strong> <code>run_command(history, raw_text)</code> in the controller (compat #2); <code>preview_what_if(state, room, sensor, value)</code>; <code>module/Exporter.py</code> with <code>export_home_assistant_yaml(state)</code>, starting from Task C's <code>ui/export.py</code> mapping. Remove the step 1 <code>result</code> bridge.</p>
 </section>
 
@@ -648,7 +759,7 @@ return fmt_num(convert_unit(base)(shown)(value)) + suffix</code></pre></div>
 
 <section id="step8">
 <h2>Step 8: hand-off <span class="status todo">todo</span></h2>
-<p><strong>Plan:</strong> with Task C, replace <code>deepcopy</code>/setters in <code>ui/studio.py</code> with the new API, then drop the v1 compatibility setters.</p>
+<p><strong>Plan:</strong> with Task C, replace <code>deepcopy</code>/setters in <code>ui/studio.py</code> with the new API (<code>env.run</code>, <code>env.undo</code>, <code>env.history.can_undo</code>, and <code>step</code> for previews), then drop the v1 compatibility setters.</p>
 </section>
 
 <!-- ============================================================ VERIFY -->
@@ -660,7 +771,14 @@ return fmt_num(convert_unit(base)(shown)(value)) + suffix</code></pre></div>
 .\.venv\Scripts\python.exe -m unittest discover -s parserAnalyzer/tests -k HomeState -v   # just the step 2 tests
 .\.venv\Scripts\python.exe -m unittest discover -s parserAnalyzer/tests -k FrozenAst -v   # just the step 1 tests
 .\.venv\Scripts\python.exe -m unittest discover -s parserAnalyzer/tests -k PureCore -k StructuredError -v   # step 3
-.\.venv\Scripts\python.exe -m unittest discover -s parserAnalyzer/tests -k StepTests -v   # step 4</code></pre>
+.\.venv\Scripts\python.exe -m unittest discover -s parserAnalyzer/tests -k StepTests -v   # step 4
+.\.venv\Scripts\python.exe -m unittest discover -s parserAnalyzer/tests -k RunAndUndo -v  # step 5</code></pre>
+<p class="label">Results after step 5 (on <code>thinh-branch</code>)</p>
+<table>
+  <tr><th>Code base</th><th>Result</th></tr>
+  <tr><td><code>thinh-branch</code> (Hung's Task B + steps 1–5)</td><td>262 tests: 259 pass, 1 skipped, 2 errors. Still only Hung's two <code>self.env.rules.clear()</code> lines</td></tr>
+  <tr><td><code>origin/feature/task-c-studio</code> + steps 1–5 + one-line fix</td><td>119/119 core, 17 UI (16 pass, 1 skipped as before)</td></tr>
+</table>
 <p class="label">Results after step 4 (on <code>thinh-branch</code>)</p>
 <table>
   <tr><th>Code base</th><th>Result</th></tr>
@@ -704,9 +822,13 @@ return fmt_num(convert_unit(base)(shown)(value)) + suffix</code></pre></div>
 | module/ASTUtils.py (frozen AST), module/utilFunction.py (immutable HomeState,
   latches inside state, save-then-switch commit) | test_semantics.py: 10 new tests
   (FrozenAstTests, HomeStateTests) + 12 for step 3 (PureCoreTests, StructuredErrorTests);
-  + 9 for step 4 (StepTests); full suite passes except noted test_pipeline lines |
+  + 9 for step 4 (StepTests) + 10 for step 5 (RunAndUndoTests);
+  full suite passes except noted test_pipeline lines |
 
 §9 Changelog:
+- 2026-12-22 — Task A step 5: Op nodes are pure data (no per-node dispatch);
+  Environment.run(op) is the single entry point; immutable History of HomeState
+  values gives Undo (30 steps, latches restored, saved before switching).
 - 2026-12-22 — Task A step 4: pure step(state, op) -> Ok((next_state, reply)) | Err(error) dispatched with
   match-case; each command is an Ok/Err check pipeline; rules compile into
   (predicate, transform) closures and fire through a reduce fold; Environment
@@ -741,6 +863,8 @@ return fmt_num(convert_unit(base)(shown)(value)) + suffix</code></pre></div>
   <tr><td>Higher-order function</td><td>A function that takes or returns functions: <code>compile_rule</code>, <code>reduce</code>, <code>filter</code>, <code>Ok.then</code>.</td></tr>
   <tr><td>Fold (<code>reduce</code>)</td><td>Combine a sequence into one result by threading an accumulator through it left to right: <code>fire_rules</code> threads the house through the rules.</td></tr>
   <tr><td>State transition function</td><td><code>step(state, op)</code>: the whole language's meaning as one function from (house, command) to (next house, reply) or an error.</td></tr>
+  <tr><td>Double dispatch</td><td>v1 style: the command object picks the interpreter method (<code>DeclareOp</code> calls <code>env.declare</code>). Replaced by one <code>match</code> in <code>step</code>, so the AST is pure data.</td></tr>
+  <tr><td>Persistent data structure</td><td>A structure where "changing" it keeps every old version available. <code>History</code> + <code>HomeState</code> make Undo a lookup instead of a reversal.</td></tr>
   <tr><td><code>dataclasses.replace</code></td><td>Copy a dataclass with some fields changed: the immutable way to "update".</td></tr>
 </table>
 </section>

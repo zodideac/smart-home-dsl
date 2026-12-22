@@ -171,6 +171,39 @@ class HomeState:
         return cls(rooms, [(RuleOp.from_state(r), False) for r in data["rules"]])
 
 
+# --------------------------------------------------------------------- history
+UNDO_LIMIT = 30
+
+
+@dataclass(frozen=True)
+class History:
+    """Committed states, oldest first. The last one is the current house.
+    Unchanged parts are shared between states, so keeping many is cheap."""
+    states: tuple = (HomeState(),)
+
+    @property
+    def current(self):
+        return self.states[-1]
+
+    @property
+    def can_undo(self):
+        return len(self.states) > 1
+
+    def push(self, state):
+        """Add the next house; the oldest states drop off past UNDO_LIMIT undos."""
+        return History((self.states + (state,))[-(UNDO_LIMIT + 1):])
+
+    def undo(self):
+        """Ok(history without its last state) or Err if there is nothing to undo."""
+        if not self.can_undo:
+            return Err(DomusError("Nothing to undo.", reason="empty_history"))
+        return Ok(History(self.states[:-1]))
+
+    def replace_current(self, state):
+        """Swap the current house without making an undo point."""
+        return History(self.states[:-1] + (state,))
+
+
 # ------------------------------------------------- lookup, typing, evaluation
 # Pure functions of a given HomeState. Checks return Ok/Err instead of raising.
 def lookup(state, room, device):
@@ -482,16 +515,39 @@ def _show(state, op):
 
 # ----------------------------------------------------------------- environment
 class Environment:
-    """Imperative shell: the current HomeState plus the Database."""
+    """Imperative shell: the undo History plus the Database.
+    `run(op)` is the only way in; `_commit` is the only side effect."""
 
     def __init__(self, db=None):
         self.db = db if db is not None else Database(None)
         state = HomeState.from_dict(self.db.load())
         # Latches are recomputed from current values, so a reload never re-fires.
-        self.state = replace(state, rules=[(rule, bool(eval_expr(state, rule.cond)))
-                                           for rule, _ in state.rules])
+        state = replace(state, rules=[(rule, bool(eval_expr(state, rule.cond)))
+                                      for rule, _ in state.rules])
+        self.history = History((state,))
+
+    def run(self, op):
+        """Run one command: the pure step, then commit. Raises the DomusError on failure."""
+        state, reply = unwrap(step(self.state, op))
+        if state is not self.state:          # read-only commands write nothing
+            self._commit(self.history.push(state))
+        return dict({"ok": True, "op": type(op).__name__}, **reply)
+
+    def undo(self):
+        """Go back one committed state (latches included). Raises if there is none."""
+        self._commit(unwrap(self.history.undo()))
+        return {"ok": True, "op": "Undo", "message": "Restored the previous home."}
+
+    def _commit(self, history):
+        """Save first, then switch: if saving fails, nothing changes."""
+        self.db.save(history.current.to_dict())
+        self.history = history
 
     # ---- read-only views (the UI and the controller read these) -------------
+    @property
+    def state(self):
+        return self.history.current
+
     @property
     def rooms(self):
         return self.state.rooms
@@ -504,7 +560,23 @@ class Environment:
     def _latched(self):
         return tuple(was_true for _, was_true in self.state.rules)
 
-    # v1 compatibility: ui/studio.py assigns rooms, then rules, then _latched.
+    def lookup(self, room, device):
+        return unwrap(lookup(self.state, room, device))
+
+    def snapshot(self):
+        """Read-only view for the GUI's live status panel."""
+        return {"rooms": {r: {n: {"kind": d.kind, "type": TYPE_NAMES[d.dtype],
+                                  "value": format_value(d.dtype, d.value)}
+                              for n, d in ds.items()}
+                          for r, ds in self.rooms.items()},
+                "rules": [r.text for r in self.rules]}
+
+    # ---- v1 compatibility: direct assignment replaces the current house -----
+    # ui/studio.py assigns rooms, then rules, then _latched; these make no undo point.
+    @state.setter
+    def state(self, state):
+        self.history = self.history.replace_current(state)
+
     @rooms.setter
     def rooms(self, rooms):
         self.state = replace(self.state, rooms=rooms)
@@ -517,54 +589,6 @@ class Environment:
     @_latched.setter
     def _latched(self, latches):
         self.state = replace(self.state, rules=zip(self.rules, latches))
-
-    # ---- the pure core, unwrapped (Err becomes an exception here) ----------
-    def lookup(self, room, device):
-        return unwrap(lookup(self.state, room, device))
-
-    def type_of(self, e):
-        return unwrap(check_expr(self.state, e))
-
-    def evaluate(self, e):
-        return eval_expr(self.state, e)
-
-    # ---- Op handlers: each runs the pure step, then commits -----------------
-    def declare(self, op):
-        return self._apply(op)
-
-    def mutate(self, op):
-        return self._apply(op)
-
-    def add_rule(self, op):
-        return self._apply(op)
-
-    def delete_rule(self, op):
-        return self._apply(op)
-
-    def query(self, op):
-        return self._apply(op)
-
-    def show(self, op):
-        return self._apply(op)
-
-    def _apply(self, op):
-        state, reply = unwrap(step(self.state, op))
-        if state is not self.state:          # read-only commands write nothing
-            self._commit(state)
-        return reply
-
-    def snapshot(self):
-        """Read-only view for the GUI's live status panel."""
-        return {"rooms": {r: {n: {"kind": d.kind, "type": TYPE_NAMES[d.dtype],
-                                  "value": format_value(d.dtype, d.value)}
-                              for n, d in ds.items()}
-                          for r, ds in self.rooms.items()},
-                "rules": [r.text for r in self.rules]}
-
-    def _commit(self, state):
-        """Save first, then switch: if saving fails, the current state is untouched."""
-        self.db.save(state.to_dict())
-        self.state = state
 
     def _save(self):
         self.db.save(self.state.to_dict())

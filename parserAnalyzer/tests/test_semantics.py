@@ -16,10 +16,10 @@ from _paths import ROOT  # noqa: F401  (puts project root on sys.path)
 from module.ASTUtils import (DeleteRuleOp, BinExpr, BoolLit, DeclareOp, DeviceRef, MutateOp,
                              QueryOp, RuleOp, ShowOp, UnitLit, convert_unit)
 from module.Database import Database
-from module.utilFunction import (Device, DomusTypeError, Environment, Err, HomeState,
-                                 MutabilityError, Ok, RuleError, ScopeError, check_expr,
-                                 check_scope, compile_rule, eval_expr, extract_refs, step,
-                                 type_of, unwrap)
+from module.utilFunction import (UNDO_LIMIT, Device, DomusError, DomusTypeError, Environment,
+                                 Err, History, HomeState, MutabilityError, Ok, RuleError,
+                                 ScopeError, check_expr, check_scope, compile_rule, eval_expr,
+                                 extract_refs, step, type_of, unwrap)
 
 
 def run(env, op):
@@ -295,7 +295,7 @@ class ReactiveEvaluationTests(unittest.TestCase):
         run(env, hot_rule())
         run(env, hot_rule(op=">=", device="alarm"))
         run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(30, "C")))   # both latched true
-        env.delete_rule(DeleteRuleOp(1))
+        env.run(DeleteRuleOp(1))
         stay = run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(31, "C")))
         self.assertEqual(stay["triggered"], [])
 
@@ -477,7 +477,7 @@ class HomeStateTests(unittest.TestCase):
         run(env, hot_rule())
         run(env, hot_rule(limit=UnitLit(50, "C"), device="alarm"))
         run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(30, "C")))   # only rule 1 is true
-        env.delete_rule(DeleteRuleOp(1))
+        env.run(DeleteRuleOp(1))
         self.assertEqual(env.state.rules, ((hot_rule(limit=UnitLit(50, "C"), device="alarm"), False),))
 
     def test_copying_a_state_returns_the_same_object(self):
@@ -684,6 +684,87 @@ class StepTests(unittest.TestCase):
         self.assertEqual(value(env, "kitchen", "alarm"), "off")
         again = run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(31, "C")))["triggered"]
         self.assertEqual([t["target"] for t in again], ["kitchen.alarm"])   # its edge, next time
+
+
+class RunAndUndoTests(unittest.TestCase):
+    """Step 5: one entry point (run) and an undo history of HomeState values."""
+
+    def test_run_returns_the_full_reply(self):
+        reply = kitchen_env().run(QueryOp("kitchen", "fan"))
+        self.assertEqual((reply["ok"], reply["op"], reply["value"]), (True, "QueryOp", "off"))
+
+    def test_undo_restores_the_previous_house(self):
+        env = kitchen_env()
+        run(env, MutateOp("set", "kitchen", "fan", BoolLit(True)))
+        self.assertEqual(env.undo()["op"], "Undo")
+        self.assertEqual(value(env, "kitchen", "fan"), "off")
+
+    def test_undo_restores_latches_so_the_rule_can_fire_again(self):
+        env = kitchen_env()
+        run(env, hot_rule())
+        hot = MutateOp("simulate", "kitchen", "temp", UnitLit(30, "C"))
+        self.assertEqual(len(run(env, hot)["triggered"]), 1)
+        env.undo()
+        self.assertEqual((value(env, "kitchen", "temp"), value(env, "kitchen", "fan")), ("20C", "off"))
+        self.assertEqual(len(run(env, hot)["triggered"]), 1)          # the edge is back
+
+    def test_nothing_to_undo(self):
+        env = Environment(Database(None))
+        with self.assertRaises(DomusError) as caught:
+            env.undo()
+        self.assertEqual(caught.exception.fields, {"reason": "empty_history"})
+
+    def test_queries_and_rejected_commands_make_no_undo_point(self):
+        env = kitchen_env()                                           # 2 declares
+        run(env, QueryOp("kitchen"))
+        run(env, ShowOp("rules"))
+        with self.assertRaises(MutabilityError):
+            run(env, MutateOp("set", "kitchen", "temp", UnitLit(1, "C")))
+        self.assertEqual(len(env.history.states), 3)                  # empty house + 2 declares
+
+    def test_undo_is_saved(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "s.json")
+            env = Environment(Database(path))
+            run(env, DeclareOp("actuator", ["fan"], "kitchen", BoolLit(False)))
+            run(env, MutateOp("set", "kitchen", "fan", BoolLit(True)))
+            env.undo()
+            self.assertEqual(value(Environment(Database(path)), "kitchen", "fan"), "off")
+
+    def test_failed_save_on_undo_keeps_the_history(self):
+        env = kitchen_env()
+        before = env.history
+
+        def broken_save(state):
+            raise OSError("disk full")
+        env.db.save = broken_save
+        with self.assertRaises(OSError):
+            env.undo()
+        self.assertIs(env.history, before)
+
+    def test_history_is_bounded(self):
+        env = Environment(Database(None))
+        run(env, DeclareOp("actuator", ["fan"], "kitchen", BoolLit(False)))
+        for i in range(UNDO_LIMIT + 5):
+            run(env, MutateOp("set", "kitchen", "fan", BoolLit(i % 2 == 0)))
+        for _ in range(UNDO_LIMIT):
+            env.undo()
+        self.assertFalse(env.history.can_undo)
+
+    def test_direct_assignment_makes_no_undo_point(self):
+        env = kitchen_env()
+        run(env, hot_rule())
+        count = len(env.history.states)
+        env.rules = ()
+        self.assertEqual((env.rules, len(env.history.states)), ((), count))
+
+    def test_history_is_a_pure_value(self):
+        start = History()
+        later = start.push(kitchen_env().state)
+        self.assertEqual(len(start.states), 1)
+        self.assertEqual(len(later.states), 2)
+        self.assertEqual(later.undo(), Ok(start))
+        self.assertIsInstance(start.undo(), Err)
 
 
 if __name__ == "__main__":

@@ -139,17 +139,14 @@ def expr_from_dict(d):
 
 # -------------------------------------------------------------------- commands
 class Op:
-    """Base command. `action(env)` runs it and returns the chat reply."""
+    """Base command. Commands are pure data: step() in utilFunction.py gives them meaning."""
 
     def action(self, env):
-        reply = dict({"ok": True, "op": type(self).__name__}, **self._run(env))
+        reply = env.run(self)
         # Bridge for v1 callers that do `op.action(env)` then `op.to_dict()`.
         # The reply is not a field: it is not part of the tree and not compared.
         object.__setattr__(self, "result", reply)
         return reply
-
-    def _run(self, env):
-        raise NotImplementedError
 
     def to_dict(self):
         if "result" not in vars(self):
@@ -167,9 +164,6 @@ class DeclareOp(Op):
     def __post_init__(self):
         object.__setattr__(self, "names", tuple(self.names))   # visitor passes a list
 
-    def _run(self, env):
-        return env.declare(self)
-
 
 @dataclass(frozen=True)
 class MutateOp(Op):
@@ -177,9 +171,6 @@ class MutateOp(Op):
     room: str
     device: str
     expr: Expr
-
-    def _run(self, env):
-        return env.mutate(self)
 
 
 @dataclass(frozen=True)
@@ -194,9 +185,6 @@ class RuleOp(Op):
     def text(self):
         return "when %s then set %s %s to %s" % (
             self.cond, self.room, self.device, self.expr)
-
-    def _run(self, env):
-        return env.add_rule(self)
 
     def to_state(self):
         return {"cond": self.cond.to_dict(), "room": self.room,
@@ -213,9 +201,6 @@ class DeleteRuleOp(Op):
     """delete rule <n>  (n is 1-based, as listed by `show rules`)"""
     index: int
 
-    def _run(self, env):
-        return env.delete_rule(self)
-
 
 @dataclass(frozen=True)
 class QueryOp(Op):
@@ -224,13 +209,8 @@ class QueryOp(Op):
     device: str | None = None
     unit: str | None = None   # 'celsius' | 'fahrenheit' | 'seconds' | 'minutes' | None
 
-    def _run(self, env):
-        return env.query(self)
-
 
 @dataclass(frozen=True)
 class ShowOp(Op):
     target: str               # 'devices' | 'rules' | 'symbol table'
 
-    def _run(self, env):
-        return env.show(self)
