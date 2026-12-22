@@ -4,18 +4,20 @@ Every expected value below is a hand-derived literal:
   80F = (80-32)*5/9 = 26.666...C      86F = 30C       212F = 100C
   10m = 600s
 """
+import copy
 import json
 import os
 import tempfile
 import unittest
+from dataclasses import FrozenInstanceError
 
 from _paths import ROOT  # noqa: F401  (puts project root on sys.path)
 
 from module.ASTUtils import (DeleteRuleOp, BinExpr, BoolLit, DeclareOp, DeviceRef, MutateOp,
                              QueryOp, RuleOp, ShowOp, UnitLit)
 from module.Database import Database
-from module.utilFunction import (DomusTypeError, Environment, MutabilityError,
-                                 ScopeError)
+from module.utilFunction import (Device, DomusTypeError, Environment, HomeState,
+                                 MutabilityError, ScopeError)
 
 
 def run(env, op):
@@ -417,6 +419,82 @@ class PersistenceTests(unittest.TestCase):
         self.assertEqual(snap["rooms"]["kitchen"]["fan"],
                          {"kind": "actuator", "type": "Bool", "value": "off"})
         self.assertEqual(snap["rules"], [RULE_TEXT])
+
+
+class FrozenAstTests(unittest.TestCase):
+    """Step 1: AST nodes are immutable values."""
+
+    def test_nodes_cannot_be_changed(self):
+        with self.assertRaises(FrozenInstanceError):
+            UnitLit(20, "C").number = 99
+        with self.assertRaises(FrozenInstanceError):
+            hot_rule().device = "alarm"
+
+    def test_equal_fields_mean_equal_nodes(self):
+        self.assertEqual(UnitLit(20, "c"), UnitLit(20.0, "C"))      # cleaned at construction
+        self.assertEqual(hot_rule(), hot_rule())
+        self.assertNotEqual(hot_rule(), hot_rule(device="alarm"))
+
+    def test_declare_names_become_a_tuple(self):
+        self.assertEqual(DeclareOp("actuator", ["fan"], "k", BoolLit(False)).names, ("fan",))
+
+    def test_running_an_op_does_not_change_its_equality(self):
+        env, rule = kitchen_env(), hot_rule()
+        run(env, rule)
+        self.assertEqual(rule, hot_rule())
+
+
+class HomeStateTests(unittest.TestCase):
+    """Step 2: a command builds a new HomeState and never edits the old one."""
+
+    def test_old_state_is_unchanged_after_a_command(self):
+        env = kitchen_env()
+        run(env, hot_rule())
+        before = env.state
+        run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(30, "C")))
+        self.assertEqual(before.rooms["kitchen"]["fan"].value, False)
+        self.assertEqual(before.rules[0][1], False)                 # latch was off
+        self.assertEqual(env.state.rooms["kitchen"]["fan"].value, True)
+        self.assertEqual(env.state.rules[0][1], True)
+
+    def test_rooms_and_devices_are_read_only(self):
+        env = kitchen_env()
+        with self.assertRaises(TypeError):
+            env.rooms["kitchen"]["fan"] = Device("actuator", "bool", True)
+        with self.assertRaises(FrozenInstanceError):
+            env.rooms["kitchen"]["fan"].value = True
+
+    def test_caller_dict_cannot_leak_into_the_state(self):
+        rooms = {"kitchen": {"fan": Device("actuator", "bool", False)}}
+        state = HomeState(rooms)
+        rooms["kitchen"]["alarm"] = Device("actuator", "bool", False)
+        self.assertEqual(list(state.rooms["kitchen"]), ["fan"])
+
+    def test_each_rule_keeps_its_latch_after_a_delete(self):
+        env = kitchen_env()
+        run(env, hot_rule())
+        run(env, hot_rule(limit=UnitLit(50, "C"), device="alarm"))
+        run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(30, "C")))   # only rule 1 is true
+        env.delete_rule(DeleteRuleOp(1))
+        self.assertEqual(env.state.rules, ((hot_rule(limit=UnitLit(50, "C"), device="alarm"), False),))
+
+    def test_copying_a_state_returns_the_same_object(self):
+        env = kitchen_env()
+        self.assertIs(copy.deepcopy(env.state), env.state)
+        clone = copy.deepcopy(env)                                  # ui/studio.py previews this way
+        run(clone, MutateOp("simulate", "kitchen", "temp", UnitLit(30, "C")))
+        self.assertEqual(value(env, "kitchen", "temp"), "20C")
+
+    def test_failed_save_keeps_the_current_state(self):
+        env = kitchen_env()
+        before = env.state
+
+        def broken_save(state):
+            raise OSError("disk full")
+        env.db.save = broken_save
+        with self.assertRaises(OSError):
+            run(env, MutateOp("set", "kitchen", "fan", BoolLit(True)))
+        self.assertIs(env.state, before)
 
 
 if __name__ == "__main__":

@@ -1,13 +1,15 @@
 """AST node classes for DOMUS.
 
 Expressions : UnitLit, BoolLit, DeviceRef, BinExpr
-Commands    : DeclareOp, MutateOp, RuleOp, QueryOp, ShowOp  (all subclass Op)
+Commands    : DeclareOp, MutateOp, RuleOp, DeleteRuleOp, QueryOp, ShowOp  (all subclass Op)
 
-Nodes only hold data. All semantic work happens in module/utilFunction.py;
-each Op just hands itself to the Environment from `action(env)`.
+Every node is a frozen dataclass: built once by the visitor, never changed.
+Two nodes with the same fields are equal (value equality).
+All semantic work happens in module/utilFunction.py.
 
-Internal units (design call): Temp is stored in Celsius, Time in seconds.
+Internal units: Temp is stored in Celsius, Time in seconds.
 """
+from dataclasses import dataclass
 
 ARITH_OPS = ("+", "-")
 ORDER_OPS = (">", "<", ">=", "<=")
@@ -28,17 +30,21 @@ class Expr:
         raise NotImplementedError
 
 
+@dataclass(frozen=True)
 class UnitLit(Expr):
     """A number with a unit: C/F (Temp) or S/M (Time)."""
+    number: float
+    unit: str
 
     DTYPES = {"C": "temp", "F": "temp", "S": "time", "M": "time"}
 
-    def __init__(self, number, unit):
-        unit = unit.upper()
+    def __post_init__(self):
+        unit = self.unit.upper()
         if unit not in self.DTYPES:
-            raise ValueError("unknown unit %r" % unit)
-        self.number = float(number)
-        self.unit = unit
+            raise ValueError("unknown unit %r" % self.unit)
+        # Frozen: the only way to clean up fields is during construction.
+        object.__setattr__(self, "unit", unit)
+        object.__setattr__(self, "number", float(self.number))
 
     @property
     def dtype(self):
@@ -60,9 +66,12 @@ class UnitLit(Expr):
         return {"node": "unit", "number": self.number, "unit": self.unit}
 
 
+@dataclass(frozen=True)
 class BoolLit(Expr):
-    def __init__(self, value):
-        self.value = bool(value)
+    value: bool
+
+    def __post_init__(self):
+        object.__setattr__(self, "value", bool(self.value))
 
     def __str__(self):
         return "on" if self.value else "off"
@@ -71,10 +80,10 @@ class BoolLit(Expr):
         return {"node": "bool", "value": self.value}
 
 
+@dataclass(frozen=True)
 class DeviceRef(Expr):
-    def __init__(self, room, device):
-        self.room = room
-        self.device = device
+    room: str
+    device: str
 
     def __str__(self):
         return "%s %s" % (self.room, self.device)
@@ -83,11 +92,11 @@ class DeviceRef(Expr):
         return {"node": "ref", "room": self.room, "device": self.device}
 
 
+@dataclass(frozen=True)
 class BinExpr(Expr):
-    def __init__(self, op, left, right):
-        self.op = op
-        self.left = left
-        self.right = right
+    op: str
+    left: Expr
+    right: Expr
 
     @property
     def is_comparison(self):
@@ -116,58 +125,56 @@ def expr_from_dict(d):
 
 # -------------------------------------------------------------------- commands
 class Op:
-    """Base command. `action(env)` runs it; `to_dict()` is the chat reply."""
-
-    def __init__(self):
-        self.result = None
+    """Base command. `action(env)` runs it and returns the chat reply."""
 
     def action(self, env):
-        self.result = self._run(env)
+        reply = dict({"ok": True, "op": type(self).__name__}, **self._run(env))
+        # Bridge for v1 callers that do `op.action(env)` then `op.to_dict()`.
+        # The reply is not a field: it is not part of the tree and not compared.
+        object.__setattr__(self, "result", reply)
+        return reply
 
     def _run(self, env):
         raise NotImplementedError
 
     def to_dict(self):
-        if self.result is None:
+        if "result" not in vars(self):
             raise RuntimeError("action() has not been called")
-        out = {"ok": True, "op": type(self).__name__}
-        out.update(self.result)
-        return out
+        return self.result
 
 
+@dataclass(frozen=True)
 class DeclareOp(Op):
-    def __init__(self, kind, names, room, expr):
-        super().__init__()
-        self.kind = kind          # 'sensor' | 'actuator'
-        self.names = list(names)
-        self.room = room
-        self.expr = expr
+    kind: str                 # 'sensor' | 'actuator'
+    names: tuple
+    room: str
+    expr: Expr
+
+    def __post_init__(self):
+        object.__setattr__(self, "names", tuple(self.names))   # visitor passes a list
 
     def _run(self, env):
         return env.declare(self)
 
 
+@dataclass(frozen=True)
 class MutateOp(Op):
-    def __init__(self, verb, room, device, expr):
-        super().__init__()
-        self.verb = verb          # 'set' | 'simulate'
-        self.room = room
-        self.device = device
-        self.expr = expr
+    verb: str                 # 'set' | 'simulate'
+    room: str
+    device: str
+    expr: Expr
 
     def _run(self, env):
         return env.mutate(self)
 
 
+@dataclass(frozen=True)
 class RuleOp(Op):
     """when <cond> then set <room> <device> to <expr>"""
-
-    def __init__(self, cond, room, device, expr):
-        super().__init__()
-        self.cond = cond
-        self.room = room
-        self.device = device
-        self.expr = expr
+    cond: Expr
+    room: str
+    device: str
+    expr: Expr
 
     @property
     def text(self):
@@ -187,34 +194,29 @@ class RuleOp(Op):
                    expr_from_dict(d["expr"]))
 
 
+@dataclass(frozen=True)
 class DeleteRuleOp(Op):
     """delete rule <n>  (n is 1-based, as listed by `show rules`)"""
-
-    def __init__(self, index):
-        super().__init__()
-        self.index = index
+    index: int
 
     def _run(self, env):
         return env.delete_rule(self)
 
 
+@dataclass(frozen=True)
 class QueryOp(Op):
     """device=None -> status of the whole room; otherwise one device value."""
-
-    def __init__(self, room, device=None, unit=None):
-        super().__init__()
-        self.room = room
-        self.device = device
-        self.unit = unit          # 'celsius' | 'fahrenheit' | 'seconds' | 'minutes' | None
+    room: str
+    device: str | None = None
+    unit: str | None = None   # 'celsius' | 'fahrenheit' | 'seconds' | 'minutes' | None
 
     def _run(self, env):
         return env.query(self)
 
 
+@dataclass(frozen=True)
 class ShowOp(Op):
-    def __init__(self, target):
-        super().__init__()
-        self.target = target      # 'devices' | 'rules' | 'symbol table'
+    target: str               # 'devices' | 'rules' | 'symbol table'
 
     def _run(self, env):
         return env.show(self)
