@@ -199,10 +199,6 @@ class History:
             return Err(DomusError("Nothing to undo.", reason="empty_history"))
         return Ok(History(self.states[:-1]))
 
-    def replace_current(self, state):
-        """Swap the current house without making an undo point."""
-        return History(self.states[:-1] + (state,))
-
 
 # ------------------------------------------------- lookup, typing, evaluation
 # Pure functions of a given HomeState. Checks return Ok/Err instead of raising.
@@ -521,6 +517,15 @@ def _show(state, op):
     return Ok((state, {"symbols": symbols, "message": "\n".join(lines)}))
 
 
+def snapshot(state):
+    """Display view of a house (formatted values, rule texts) for the GUI."""
+    return {"rooms": {r: {n: {"kind": d.kind, "type": TYPE_NAMES[d.dtype],
+                              "value": format_value(d.dtype, d.value)}
+                          for n, d in ds.items()}
+                      for r, ds in state.rooms.items()},
+            "rules": [rule.text for rule, _ in state.rules]}
+
+
 # ----------------------------------------------------------------- environment
 class Environment:
     """Imperative shell: the undo History plus the Database.
@@ -564,39 +569,8 @@ class Environment:
     def rules(self):
         return tuple(rule for rule, _ in self.state.rules)
 
-    @property
-    def _latched(self):
-        return tuple(was_true for _, was_true in self.state.rules)
-
     def lookup(self, room, device):
         return unwrap(lookup(self.state, room, device))
 
     def snapshot(self):
-        """Read-only view for the GUI's live status panel."""
-        return {"rooms": {r: {n: {"kind": d.kind, "type": TYPE_NAMES[d.dtype],
-                                  "value": format_value(d.dtype, d.value)}
-                              for n, d in ds.items()}
-                          for r, ds in self.rooms.items()},
-                "rules": [r.text for r in self.rules]}
-
-    # ---- v1 compatibility: direct assignment replaces the current house -----
-    # ui/studio.py assigns rooms, then rules, then _latched; these make no undo point.
-    @state.setter
-    def state(self, state):
-        self.history = self.history.replace_current(state)
-
-    @rooms.setter
-    def rooms(self, rooms):
-        self.state = replace(self.state, rooms=rooms)
-
-    @rules.setter
-    def rules(self, rules):
-        latches = self._latched + (False,) * len(rules)
-        self.state = replace(self.state, rules=zip(rules, latches))
-
-    @_latched.setter
-    def _latched(self, latches):
-        self.state = replace(self.state, rules=zip(self.rules, latches))
-
-    def _save(self):
-        self.db.save(self.state.to_dict())
+        return snapshot(self.state)

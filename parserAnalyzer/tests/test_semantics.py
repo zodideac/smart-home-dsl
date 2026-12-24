@@ -484,7 +484,7 @@ class HomeStateTests(unittest.TestCase):
         env = kitchen_env()
         self.assertIs(copy.copy(env.state), env.state)
         self.assertIs(copy.deepcopy(env.state), env.state)
-        clone = copy.deepcopy(env)                                  # ui/studio.py previews this way
+        clone = copy.deepcopy(env)
         run(clone, MutateOp("simulate", "kitchen", "temp", UnitLit(30, "C")))
         self.assertEqual(value(env, "kitchen", "temp"), "20C")
 
@@ -752,12 +752,11 @@ class RunAndUndoTests(unittest.TestCase):
             env.undo()
         self.assertFalse(env.history.can_undo)
 
-    def test_direct_assignment_makes_no_undo_point(self):
+    def test_the_house_cannot_be_assigned_directly(self):
         env = kitchen_env()
-        run(env, hot_rule())
-        count = len(env.history.states)
-        env.rules = ()
-        self.assertEqual((env.rules, len(env.history.states)), ((), count))
+        for name in ("state", "rooms", "rules"):
+            with self.assertRaises(AttributeError, msg=name):
+                setattr(env, name, ())                # only run, undo and commit change it
 
     def test_history_is_a_pure_value(self):
         start = History()
@@ -826,21 +825,6 @@ class CoverageGapTests(unittest.TestCase):
         self.assertEqual(env.lookup("kitchen", "temp"), Device("sensor", "temp", 20.0))
         with self.assertRaises(ScopeError):
             env.lookup("kitchen", "ghost")
-
-    def test_rooms_and_latch_setters_make_no_undo_point(self):
-        env = Environment(Database(None))
-        env.rooms = {"den": {"lamp": Device("actuator", "bool", False)}}
-        env.rules = [RuleOp(BoolLit(True), "den", "lamp", BoolLit(True))]
-        env._latched = (True,)
-        self.assertEqual(env.lookup("den", "lamp").value, False)
-        self.assertEqual(env._latched, (True,))
-        self.assertFalse(env.history.can_undo)
-
-    def test_save_writes_the_current_house(self):
-        env, saved = kitchen_env(), []
-        env.db.save = saved.append
-        env._save()                                  # ui/studio.py calls this directly
-        self.assertEqual(saved, [env.state.to_dict()])
 
     def test_a_type_error_inside_the_left_operand_is_reported(self):
         state = kitchen_env().state

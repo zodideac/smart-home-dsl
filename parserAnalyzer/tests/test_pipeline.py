@@ -145,8 +145,8 @@ from controller.getResponseForUser import (DEBUG_KEYS, coaching_reply, describe_
                                            semantic_error_reply, vocabulary_from_env)
 from controller.normalizer import (Coaching, Vocabulary, canonical_name, display_name,  # noqa: E402
                                    is_valid_name, normalize, to_dsl_name)
-from module.ASTUtils import (BinExpr, BoolLit, DeclareOp, DeviceRef, MutateOp, QueryOp,  # noqa: E402
-                             RuleOp, UnitLit)
+from module.ASTUtils import (BinExpr, BoolLit, DeclareOp, DeleteRuleOp, DeviceRef,  # noqa: E402
+                             MutateOp, QueryOp, RuleOp, UnitLit)
 from module.Database import Database  # noqa: E402,F811
 from module.utilFunction import DomusError, Environment  # noqa: E402,F811
 
@@ -1179,7 +1179,8 @@ class StatusAndSwitchEndToEndTests(TaskBCase):
         self.assertEqual(self.say("what is kitchen switch")["value"], "off")
 
     def env_reset_rules(self):
-        self.env.rules = ()
+        for _ in self.env.rules:
+            self.env.run(DeleteRuleOp(1))
         self.say("turn off kitchen switch")      # rules are edge-triggered: start from false
 
 
@@ -1218,7 +1219,8 @@ class ShowStatusAndRhsEndToEndTests(TaskBCase):
         for text in ("if kitchen fan == switch turn on kitchen alarm",
                      "if kitchen fan == switch turn kitchen alarm on",
                      "if kitchen fan is switch turn on kitchen alarm"):
-            self.env.rules = ()
+            for _ in self.env.rules:
+                self.env.run(DeleteRuleOp(1))
             for off in ("kitchen fan", "kitchen alarm"):
                 self.say("turn off " + off)
             self.say("turn on den switch")                       # register while false (edge-triggered)

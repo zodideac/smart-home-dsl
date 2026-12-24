@@ -10,7 +10,8 @@ from streamlit.testing.v1 import AppTest
 from controller import getResponseForUser as controller
 from module.Database import Database
 from module.utilFunction import Environment
-from ui.export import automations
+from module.Exporter import home_assistant_automations
+from module.utilFunction import Err
 from ui.studio import Studio
 from ui.language import shared
 
@@ -105,13 +106,12 @@ class StudioTests(unittest.TestCase):
         self.assertTrue(self.home.run('what is "living room" fan?')["ok"])
 
     def test_export_round_trip_and_unsupported_rule(self):
-        data = automations(self.home.env)
+        data = home_assistant_automations(self.home.env.state).value
         self.assertEqual(json.loads(json.dumps(data)), yaml.safe_load(yaml.safe_dump(data)))
         self.assertAlmostEqual(data[0]["trigger"][0]["above"], 26.66666667)
         self.assertEqual(data[0]["action"][0]["target"]["entity_id"], "switch.living_room_fan")
         self.home.run("when living_room temp == 30C then set living_room fan to off")
-        with self.assertRaises(ValueError):
-            automations(self.home.env)
+        self.assertIsInstance(home_assistant_automations(self.home.env.state), Err)
 
 
 class VisualTests(unittest.TestCase):

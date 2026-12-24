@@ -62,7 +62,7 @@
   <a href="#step5">5. One entry + Undo <span class="tag done">done</span></a>
   <a href="#step6">6. Facades + Exporter <span class="tag done">done</span></a>
   <a href="#step7">7. Test sweep <span class="tag done">done</span></a>
-  <a href="#step8">8. Hand-off <span class="tag todo">next</span></a>
+  <a href="#step8">8. Hand-off <span class="tag done">done</span></a>
   <a href="#verify">How to verify</a>
   <a href="#team">Notes for teammates</a>
   <a href="#glossary">Glossary</a>
@@ -84,8 +84,8 @@
   <tr><td>4</td><td><code>step(state, op) -&gt; Ok((state, events)) | Err(error)</code>; rule closures, <code>filter</code>/<code>reduce</code>, lazy generators</td><td><code>module/utilFunction.py</code></td><td><span class="status done">done</span></td></tr>
   <tr><td>5</td><td><code>Environment</code> gets one entry point (<code>run(op)</code>) instead of six handlers, plus a history of states for Undo</td><td><code>module/utilFunction.py</code>, <code>module/ASTUtils.py</code></td><td><span class="status done">done</span></td></tr>
   <tr><td>6</td><td><code>run_command</code>, <code>preview_what_if</code>, <code>export_home_assistant_yaml</code></td><td><code>module/Exporter.py</code>, <code>module/utilFunction.py</code>, <code>controller/getResponseForUser.py</code></td><td><span class="status done">done</span></td></tr>
-  <tr><td>7</td><td>Test sweep: coverage gaps, purity across every command, teammates' test fixes</td><td><code>parserAnalyzer/tests/</code></td><td><span class="status todo">next</span></td></tr>
-  <tr><td>8</td><td>Swap the UI's <code>deepcopy</code> adapter for the new API; spec Status/Changelog</td><td>with Task C</td><td><span class="status todo">todo</span></td></tr>
+  <tr><td>7</td><td>Test sweep: coverage gaps, purity across every command, teammates' test fixes</td><td><code>parserAnalyzer/tests/</code></td><td><span class="status done">done</span></td></tr>
+  <tr><td>8</td><td>Merge Task C's UI and move it onto the new API; remove the v1 setters</td><td><code>ui/studio.py</code>, <code>ui/export.py</code>, <code>module/utilFunction.py</code></td><td><span class="status done">done</span></td></tr>
 </table>
 </section>
 
@@ -963,7 +963,7 @@ reply = dict(op.to_dict(), debug=...)</code></pre></div>
 <div><p class="label">After</p>
 <pre><code>reply = dict(op.action(trial), debug=...)</code></pre></div>
 </div>
-<p>With that line changed on the trial merge, all 17 UI tests pass. It is phucan08's file and doesn't exist on <code>thinh-branch</code>, so it is listed for them below and as the first item of step 8.</p>
+<p>With that line changed on the trial merge, all 17 UI tests pass. <strong>Fixed in <a href="#step8">step 8</a></strong>, after Task C was merged in (there, <code>remove_rule</code> calls <code>step</code> directly).</p>
 
 <h3>Edge cases handled</h3>
 <table>
@@ -978,8 +978,154 @@ reply = dict(op.to_dict(), debug=...)</code></pre></div>
 </section>
 
 <section id="step8">
-<h2>Step 8: hand-off <span class="status todo">todo</span></h2>
-<p><strong>Plan:</strong> with Task C, replace <code>deepcopy</code>/setters in <code>ui/studio.py</code> with the new API (<code>run_command</code> or <code>env.run</code>, <code>env.undo</code>, <code>env.history.can_undo</code>, <code>preview_what_if</code>), and <code>ui/export.automations</code> with <code>module/Exporter.py</code>. Then drop the v1 compatibility setters.</p>
+<h2>Step 8: hand-off to the UI <span class="status done">done</span></h2>
+<p><strong>Files:</strong> <code>ui/studio.py</code>, <code>ui/export.py</code> (phucan08's files, now on this branch), <code>module/utilFunction.py</code>, <code>tests/ui/test_studio.py</code>, <code>tests/ui/test_chat.py</code>, <code>parserAnalyzer/tests/test_semantics.py</code>, <code>parserAnalyzer/tests/test_pipeline.py</code></p>
+
+<h3>Purpose</h3>
+<p>Task C's Streamlit UI was written for the v1 engine. It copied the whole <code>Environment</code> with <code>deepcopy</code> to try a command, then copied the result back by assigning <code>rooms</code>, <code>rules</code> and <code>_latched</code> one by one. Steps 2–6 kept setters so that code would keep working. Step 8 moves the UI onto the functional core and deletes those setters. After this, the <em>only</em> way the house changes is <code>Environment.commit</code>.</p>
+
+<h3>8a. Bringing Task C in</h3>
+<p><code>feature/task-c-studio</code> was merged into <code>thinh-branch</code> through GitHub PR #1 (base <code>thinh-branch</code> ← compare <code>feature/task-c-studio</code>, merge commit <code>8d3f975</code>). There were no conflicts. Right after the merge, 285/285 core tests and 15/17 UI tests passed; the 2 failures were the <code>op.to_dict()</code> call found in step 7.</p>
+
+<h3>8b. <code>ui/studio.py</code>: try a command = call a pure function</h3>
+<div class="pair">
+<div><p class="label">Before (v1 adapter)</p>
+<pre><code>def detached(env):
+    clone = deepcopy(env)
+    clone.db = Database(None)
+    return clone
+
+def run(self, raw):
+    command = canonical(raw, self.env.rooms)
+    trial = detached(self.env)
+    reply = get_response_for_user(command, trial)
+    return self._finish(raw, command, trial, reply)
+
+def commit(self, candidate):
+    candidate.db = self.env.db
+    candidate._save()
+    self.env.rooms = candidate.rooms
+    self.env.rules = candidate.rules
+    self.env._latched = candidate._latched</code></pre></div>
+<div><p class="label">After</p>
+<pre><code>def run(self, raw):
+    command = canonical(raw, self.env.rooms)
+    history, reply = run_command(self.env.history, command)
+    return self._finish(raw, command, history.current, reply)
+
+def _save(self, state):
+    # Env.commit saves first, so an I/O failure
+    # leaves the current home untouched.
+    self.env.commit(self.env.history.push(state))</code></pre></div>
+</div>
+<p><code>run_command</code> never touches the real house, so there is nothing to copy: the "trial" is just the <code>HomeState</code> it returns. <code>_finish</code> then decides whether to save it:</p>
+<pre><code>def _finish(self, raw, command, state, reply):
+    current = self.env.state
+    changes = diff(fields(current), fields(state))
+    if reply["ok"] and state != current:              # latches count as a change too
+        if self.history and current != self.history[-1][1]:
+            self.history.clear()                      # another session changed the home
+        try:
+            self._save(state)
+        except OSError:
+            reply = {"ok": False, "stage": "storage", ...}
+        else:
+            self.history = (self.history + [(current, state)])[-30:]
+    ...   # Inspector trace: unchanged</code></pre>
+<p>Before, "did anything change?" needed a field-by-field diff <em>plus</em> a separate latch comparison. Now it is one value comparison, <code>state != current</code>, because <code>HomeState</code> is a frozen dataclass with value equality and the latches are inside it (step 2).</p>
+<p><strong>Undo stays per session.</strong> Streamlit gives every browser tab its own <code>Studio</code>, but they all share one <code>Environment</code>. <code>env.undo()</code> would undo the <em>last change by anyone</em>, so Task C's rule "never undo another session's work" needs its own list. Each entry is now a pair of immutable states, <code>(before, after)</code>, instead of a deep-copied environment plus a field dict:</p>
+<pre><code>def undo(self):
+    before, after = self.history[-1]
+    if self.env.state != after:
+        self.history.clear()
+        return "The home changed in another session. Undo history cleared."
+    self._save(before)
+    ...</code></pre>
+<p>Storing whole states is safe and cheap: nothing inside a <code>HomeState</code> can change, and unchanged rooms are shared between states (structural sharing, step 2).</p>
+<p>The other two methods:</p>
+<pre><code>def preview(self, command):
+    """Run a command on the current house without saving it."""
+    history, reply = run_command(self.env.history, command)
+    return reply, snapshot(history.current)
+
+def remove_rule(self, index, expected):
+    ...
+    match step(self.env.state, DeleteRuleOp(index)):
+        case Ok((state, reply)):
+            reply = dict({"ok": True, "op": "DeleteRuleOp"}, **reply, debug=debug)
+        case Err(error):
+            state = self.env.state
+            reply = {"ok": False, "stage": "semantic", "message": error.message, ...}
+    return self._finish(title, title, state, reply)</code></pre>
+<p><code>preview</code> keeps taking a command string because the What-If page builds one (<code>simulate living_room temp to 30.00C</code>), so it uses <code>run_command</code>. <code>preview_what_if</code> (step 6) does the same job for callers that already have a room, a sensor and a value. <code>remove_rule</code> calls <code>step</code> directly, because deleting a rule is a button, not a sentence: the grammar has no delete command.</p>
+<p>The public surface of <code>Studio</code> (<code>env</code>, <code>history</code>, <code>log</code>, <code>preview</code>, <code>run</code>, <code>remove_rule</code>, <code>undo</code>, <code>reset</code>) is unchanged, so <code>main.py</code> and the pages (<code>ui/home.py</code>, <code>ui/rules.py</code>, <code>ui/chat.py</code>) needed no edits.</p>
+
+<h3>8c. <code>ui/export.py</code> uses <code>module/Exporter.py</code></h3>
+<div class="pair">
+<div><p class="label">Before</p>
+<pre><code>def automations(env):
+    output = []
+    for i, rule in enumerate(env.rules, 1):
+        cond = rule.cond
+        if not (isinstance(cond, BinExpr) and ...
+                and isinstance(cond.left, DeviceRef) ...):
+            raise ValueError(...)
+        ...
+    return output
+...
+data = automations(studio.env)
+text = yaml.safe_dump(data, sort_keys=False)</code></pre></div>
+<div><p class="label">After</p>
+<pre><code>state = studio.env.state
+if isinstance(result := home_assistant_automations(state), Err):
+    st.warning(result.error.message)
+    return
+...
+text = export_home_assistant_yaml(state)    # or _json</code></pre></div>
+</div>
+<p>The UI's copy of the mapping (an <code>isinstance</code> chain) is gone; the one in <code>module/Exporter.py</code> (a single nested <code>match</code> pattern) is the only one left. The exported file gains an <code>id</code> per automation; the warning text is word for word the same.</p>
+
+<h3>8d. v1 compatibility removed from <code>Environment</code></h3>
+<table>
+  <tr><th>Removed</th><th>Was there for</th></tr>
+  <tr><td>Setters for <code>state</code>, <code>rooms</code>, <code>rules</code>, <code>_latched</code></td><td><code>Studio.commit</code> copying a trial environment back</td></tr>
+  <tr><td><code>_latched</code> (read view)</td><td>The same; nothing reads it any more</td></tr>
+  <tr><td><code>Environment._save()</code></td><td><code>Studio.commit</code> saving before the setters ran</td></tr>
+  <tr><td><code>History.replace_current</code></td><td>The <code>state</code> setter</td></tr>
+</table>
+<p>Added: a pure <code>snapshot(state)</code> function (the display view: formatted values and rule texts). <code>Environment.snapshot()</code> now just calls it, and <code>Studio.preview</code> uses it on a state that was never saved.</p>
+<pre><code>def snapshot(state):
+    """Display view of a house (formatted values, rule texts) for the GUI."""
+    return {"rooms": {r: {n: {"kind": d.kind, "type": TYPE_NAMES[d.dtype],
+                              "value": format_value(d.dtype, d.value)}
+                          for n, d in ds.items()}
+                      for r, ds in state.rooms.items()},
+            "rules": [rule.text for rule, _ in state.rules]}</code></pre>
+<p><code>Environment</code> is now exactly the shell from the overview: <code>run</code>, <code>undo</code>, <code>commit</code>, and read-only views. Assigning to <code>env.state</code>, <code>env.rooms</code> or <code>env.rules</code> raises <code>AttributeError</code>, which a test now checks.</p>
+
+<h3>8e. Tests that changed</h3>
+<table>
+  <tr><th>Test</th><th>Change</th><th>Why</th></tr>
+  <tr><td>Hung's two edge-trigger tests (<code>test_pipeline.py</code>)</td><td><code>self.env.rules = ()</code> → <code>for _ in self.env.rules: self.env.run(DeleteRuleOp(1))</code></td><td>The <code>rules</code> setter is gone; deleting through the engine is the real way to remove rules</td></tr>
+  <tr><td><code>test_export_round_trip_and_unsupported_rule</code> (<code>tests/ui</code>)</td><td>Calls <code>home_assistant_automations(state)</code>; an unsupported rule is an <code>Err</code> instead of a <code>ValueError</code></td><td><code>ui.export.automations</code> no longer exists</td></tr>
+  <tr><td><code>test_controller_suggestions_and_private_debug</code> (<code>tests/ui</code>)</td><td>Patches <code>ui.studio.run_command</code> instead of <code>get_response_for_user</code></td><td>The Studio calls <code>run_command</code> now. The test checks the same things</td></tr>
+  <tr><td>Setter tests (<code>test_semantics.py</code>)</td><td>Replaced by <code>test_the_house_cannot_be_assigned_directly</code></td><td>The setters are removed on purpose</td></tr>
+</table>
+
+<h3>Edge cases handled</h3>
+<table>
+  <tr><th>Edge case</th><th>What happens now</th><th>Proof</th></tr>
+  <tr><td>Deleting a rule from the Rules page</td><td>Works again (it crashed after the merge because of <code>op.to_dict()</code>); Undo brings the rule back</td><td><code>test_confirmed_removal_checks_selection_and_supports_undo</code>, <code>test_cancel_delete_and_reset</code></td></tr>
+  <tr><td>What-If slider</td><td>Never saves and never uses up a rule's trigger: the latch lives in the unsaved state</td><td><code>test_preview_does_not_write_or_consume_a_trigger</code></td></tr>
+  <tr><td>Undo after a reading that fired a rule</td><td>Restores the sensor, the switched device <em>and</em> the latch, so the rule can fire again</td><td><code>test_undo_restores_both_devices_and_latch</code></td></tr>
+  <tr><td>Another browser tab changed the home</td><td>This tab's undo list is cleared instead of undoing the other tab's work</td><td><code>test_shared_home_never_undoes_another_sessions_work</code></td></tr>
+  <tr><td>Disk error while saving</td><td>"Could not save" reply; the home and the undo list are unchanged</td><td><code>test_storage_error_does_not_change_home</code></td></tr>
+  <tr><td>A command that changes only a latch</td><td>Counts as a change (saved, undoable), as before</td><td><code>state != current</code> compares latches too</td></tr>
+  <tr><td>Code that still assigns <code>env.rules = ...</code></td><td>Fails loudly with <code>AttributeError</code> instead of silently skipping the save and the undo history</td><td><code>test_the_house_cannot_be_assigned_directly</code></td></tr>
+</table>
+
+<h3>Checked in the real app</h3>
+<p>Task C's <code>main.py</code> driven headless with Streamlit's <code>AppTest</code> on an in-memory house (your <code>domus_state.json</code> untouched): add a sensor and a fan, a casual rule, a reading that fires it, a query, gibberish (<code>bake me a pizza</code>) and a rejected command. No exceptions; the fan turned on; 4 undo points (the query and the two rejected commands made none); one Undo restored both the fan and the temperature. The <code>KeyError: 'explanation'</code> crash from step 6 is gone, because the merge replaced Hung's <code>main.py</code> with Task C's.</p>
 </section>
 
 <!-- ============================================================ VERIFY -->
@@ -999,6 +1145,15 @@ reply = dict(op.to_dict(), debug=...)</code></pre></div>
 # coverage (one-time install into the venv: .\.venv\Scripts\python.exe -m pip install coverage)
 .\.venv\Scripts\python.exe -m coverage run --source=module,controller -m unittest discover -s parserAnalyzer/tests
 .\.venv\Scripts\python.exe -m coverage report -m</code></pre>
+<p class="label">Results after step 8 (2026-12-24, on <code>thinh-branch</code> with Task C merged in)</p>
+<table>
+  <tr><th>Code base</th><th>Result</th></tr>
+  <tr><td>Core tests (<code>parserAnalyzer/tests</code>)</td><td><strong>283: all pass</strong>, 1 skipped (285 minus the 2 setter tests that were removed)</td></tr>
+  <tr><td>UI tests (<code>tests/ui</code>)</td><td><strong>17/17 pass</strong></td></tr>
+  <tr><td>Coverage</td><td><code>utilFunction.py</code> 99%, <code>Exporter.py</code> 100%, <code>ASTUtils.py</code> 98%, <code>ui/studio.py</code> 95%</td></tr>
+  <tr><td>Streamlit app, headless</td><td>Chat, rule firing, gibberish, rejection and Undo all work; no exceptions</td></tr>
+  <tr><td>Merge into <code>main</code></td><td><code>origin/main</code> has not moved since <code>thinh-branch</code> started, so the PR is a fast-forward: no conflicts possible</td></tr>
+</table>
 <p class="label">Results after step 7 (2026-12-24, on <code>thinh-branch</code>)</p>
 <table>
   <tr><th>Code base</th><th>Result</th></tr>
@@ -1047,23 +1202,25 @@ reply = dict(op.to_dict(), debug=...)</code></pre></div>
 
 <h3>Hung (Task B), <code>parserAnalyzer/tests/test_pipeline.py</code> on <code>origin/main</code></h3>
 <ol>
-  <li><strong>Done on <code>thinh-branch</code> in step 7:</strong> lines 1182 and 1220 changed, because <code>env.rules</code> is immutable now:
-<pre><code>self.env.rules.clear()      →      self.env.rules = ()</code></pre>
-  The new form also resets the latches; the old one silently left them misaligned. Items 1 and 5 together are the only changes to your test file (see <a href="#step7">step 7d</a>).</li>
+  <li><strong>Done on <code>thinh-branch</code> (steps 7 and 8):</strong> lines 1182 and 1220 called <code>self.env.rules.clear()</code>, which no longer works because <code>env.rules</code> is immutable. They now delete the rules through the engine:
+<pre><code>self.env.rules.clear()      →      for _ in self.env.rules:
+                                       self.env.run(DeleteRuleOp(1))</code></pre>
+  Items 1 and 5 together, plus the <code>DeleteRuleOp</code> import, are the only changes to your test file (see <a href="#step7">7d</a> and <a href="#step8">8e</a>).</li>
   <li><strong>Step 6 edited <code>controller/getResponseForUser.py</code> on <code>thinh-branch</code></strong>: new <code>run_command</code>, <code>vocabulary_from_state</code> and <code>internal_error_reply</code>; <code>get_response_for_user</code> now calls <code>run_command</code>; the <code>DomusError</code> import was replaced by <code>Err, Ok, step</code>. Normalizer, coaching and the reply/debug contract are unchanged. Please avoid editing <code>get_response_for_user</code>/<code>vocabulary_from_env</code> on <code>main</code> until this merges.</li>
-  <li><strong><code>main.py</code> crashes on any input the bot can't understand</strong> (<code>KeyError: 'explanation'</code>, also on untouched <code>origin/main</code>). <code>render_reply</code> reads the old v1 syntax fields <code>explanation</code>, <code>input</code> and <code>column</code>, which the new controller doesn't return. Fix: show <code>reply["message"]</code> and <code>reply["suggestions"]</code> for syntax replies, as for the other errors.</li>
+  <li><strong>Resolved by the step 8 merge:</strong> your <code>main.py</code> crashed on input the bot couldn't understand (<code>KeyError: 'explanation'</code> in <code>render_reply</code>). Task C's <code>main.py</code> replaced it in the merge and handles those replies; checked headless with <code>bake me a pizza</code>.</li>
   <li><strong>Compat #3 is ready</strong> (step 3). Every engine error now has <code>err.fields</code>; see the <a href="#fields">field table</a>. Messages are unchanged, so the regexes in <code>_type()</code>/<code>_scope()</code> keep working until you switch. <code>module.utilFunction.extract_refs(expr)</code> also does the same job as your <code>_refs()</code> helper, if you want to reuse it (controller importing module is fine; compat #2 only forbids the reverse).</li>
   <li><strong>Two tests fail already, without this work:</strong> <code>test_rule_condition_on_a_device_named_switch_with_a_comparison</code> and <code>test_a_room_less_verb_named_device_on_the_right_of_a_comparison</code>. Each loops over several phrasings. From the second pass on, the rule is registered while its condition is <em>already true</em> (the switch is still on from the previous pass; "fan off == switch off" is true at once). Under the agreed edge-triggered semantics, such a rule waits for the next false → true change, so it does not fire. The tests assume level-triggered firing, which compat #1 rules out. <strong>Fixed on <code>thinh-branch</code> in step 7:</strong> each pass now makes the condition false before registering, then true. The phrasings and canonical-DSL checks are unchanged.</li>
 </ol>
 
-<h3>phucan08 (Task C), <code>parserAnalyzer/tests/test_pipeline.py</code> on <code>feature/task-c-studio</code></h3>
-<pre><code>self.assertEqual(self.env.rules, [])      →      self.assertEqual(self.env.rules, ())</code></pre>
-<p>Only needed while testing your branch on its own: that line is from an older copy of Hung's file, and the step 7 trial merge takes his newer version, which doesn't have it.</p>
-<p>Step 6 facades for you: <code>run_command(history, text)</code> and <code>get_response_for_user</code> in the controller, <code>preview_what_if(state, room, sensor, value)</code> in <code>module.utilFunction</code>, and <code>export_home_assistant_yaml</code>/<code>_json(state)</code> in <code>module.Exporter</code> (same mapping as your <code>ui/export.automations</code>, plus an <code>id</code>). <code>requirements.txt</code> on <code>thinh-branch</code> is identical to yours, and a trial merge of the two branches is clean.</p>
-<p><strong>One line in <code>ui/studio.py</code> must change</strong> (<code>remove_rule</code>, line 108–109), because step 6 removed <code>op.to_dict()</code>:</p>
-<pre><code>op.action(trial)
-reply = dict(op.to_dict(), debug=...)      →      reply = dict(op.action(trial), debug=...)</code></pre>
-<p>Without it, deleting a rule from the Rules page crashes after the merge (2 of your 17 UI tests fail); with it, all 17 pass. Everything else in <code>ui/studio.py</code> works unchanged: <code>deepcopy</code>, <code>_save()</code> and assigning <code>rooms</code>/<code>rules</code>/<code>_latched</code> are all supported. In step 8 it can switch to <code>env.state</code> and the new preview API.</p>
+<h3>phucan08 (Task C): what step 8 changed in your files</h3>
+<p>Your branch was merged into <code>thinh-branch</code> (PR #1), then moved onto the functional core (<a href="#step8">step 8</a>). In short:</p>
+<ul>
+  <li><code>ui/studio.py</code>: no more <code>deepcopy</code>/<code>detached</code>; <code>run</code> and <code>preview</code> call <code>run_command</code>, <code>remove_rule</code> calls <code>step</code>, saving goes through <code>env.commit</code>. Your undo list keeps its behaviour (per session, cleared if another session changed the home) but stores <code>(before, after)</code> <code>HomeState</code> pairs. Public methods and attributes are unchanged.</li>
+  <li><code>ui/export.py</code>: <code>automations()</code> is replaced by <code>module.Exporter</code>; the page looks the same, and each automation gains an <code>id</code>.</li>
+  <li><code>tests/ui</code>: two tests point at the new functions (<a href="#step8">8e</a>). All 17 pass.</li>
+  <li><code>env.rooms</code>/<code>env.rules</code>/<code>env._latched</code> can no longer be assigned. Read <code>env.state</code> (or <code>env.snapshot()</code>), and change the house with <code>env.run(op)</code>, <code>run_command</code> + <code>env.commit</code>, or <code>Studio</code>.</li>
+</ul>
+<p>If you keep working on <code>feature/task-c-studio</code>, start from <code>thinh-branch</code> (or <code>main</code> after it merges) so you don't reintroduce the old adapter.</p>
 
 <h3>For whoever updates <code>PROJECT_SPEC.md</code> §6 Status and §9 Changelog</h3>
 <pre><code>§6 Implemented and verified:
@@ -1072,14 +1229,18 @@ reply = dict(op.to_dict(), debug=...)      →      reply = dict(op.action(trial
   (FrozenAstTests, HomeStateTests) + 12 for step 3 (PureCoreTests, StructuredErrorTests);
   + 9 for step 4 (StepTests) + 10 for step 5 (RunAndUndoTests)
   + 14 for step 6 (test_facades.py) + 9 for step 7 (PurityTests, CoverageGapTests);
-  full suite passes (285 tests, 1 skipped); module/ coverage 98-100% |
+  full suite passes (283 core tests, 1 skipped; 17/17 UI tests); module/ coverage 98-100% |
+| ui/studio.py, ui/export.py on the functional core (Task C UI merged) | tests/ui: 17/17 |
 
 §9 Changelog:
+- 2026-12-24 — Task A step 8: Task C's UI merged into thinh-branch; ui/studio.py uses
+  run_command / step / env.commit instead of deepcopy and setters (per-session undo keeps
+  (before, after) HomeState pairs); ui/export.py uses module/Exporter.py; removed the v1
+  Environment setters, _latched, _save and History.replace_current; added pure snapshot(state).
 - 2026-12-24 — Task A step 7: purity and determinism tests across every command type,
   coverage gaps filled (module/ at 98-100%); Hung's two edge-trigger tests in
   test_pipeline.py fixed to start their conditions false; removed unused
-  BinExpr.is_comparison. Task C must change one line in ui/studio.py remove_rule
-  (op.to_dict() -> the reply returned by op.action).
+  BinExpr.is_comparison.
 - 2026-12-22 — Task A step 6: run_command(history, text) in the controller wraps the
   normalizer/parser pipeline and step(); get_response_for_user saves its result;
   preview_what_if(state, room, sensor, value); module/Exporter.py exports supported

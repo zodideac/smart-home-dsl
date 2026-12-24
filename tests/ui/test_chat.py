@@ -35,7 +35,7 @@ class ChatTests(unittest.TestCase):
                  "suggestions": ["show devices", "show rules", "show devices"],
                  "debug": {"canonical_dsl": "private-trace", "state_diff": {}}}
         with patch.object(controller, "get_default_env", return_value=Environment()), \
-             patch("ui.studio.get_response_for_user", return_value=reply) as respond, \
+             patch("ui.studio.run_command", side_effect=lambda history, text: (history, reply)) as respond, \
              patch("ui.studio.inspect_command", side_effect=AssertionError("Unexpected reparse")):
             app = AppTest.from_file(MAIN, default_timeout=40).run()
             app.radio[0].set_value("Chat").run()
@@ -47,7 +47,7 @@ class ChatTests(unittest.TestCase):
             self.assertEqual(app.pills[0].options, ["show devices", "show rules"])
             app.pills[0].set_value("show devices").run()
             self.assertFalse(app.exception)
-            self.assertEqual(respond.call_args.args[0], "show devices")
+            self.assertEqual(respond.call_args.args[1], "show devices")
             app.toggle[0].set_value(True).run()
             self.assertIn("private-trace", app.sidebar.json[0].value)
             app.toggle[0].set_value(False).run()
