@@ -61,8 +61,8 @@
   <a href="#step4">4. step() <span class="tag done">done</span></a>
   <a href="#step5">5. One entry + Undo <span class="tag done">done</span></a>
   <a href="#step6">6. Facades + Exporter <span class="tag done">done</span></a>
-  <a href="#step7">7. Test sweep <span class="tag todo">next</span></a>
-  <a href="#step8">8. Hand-off <span class="tag todo">todo</span></a>
+  <a href="#step7">7. Test sweep <span class="tag done">done</span></a>
+  <a href="#step8">8. Hand-off <span class="tag todo">next</span></a>
   <a href="#verify">How to verify</a>
   <a href="#team">Notes for teammates</a>
   <a href="#glossary">Glossary</a>
@@ -846,7 +846,7 @@ def to_dict(self):
 <h3>6e. Merge safety</h3>
 <ul>
   <li><code>origin/main</code> has not moved since <code>thinh-branch</code> started, so the controller edit can't conflict with Hung today. If he edits the same lines before the merge, git will ask which version to keep. It does not pick the newer one automatically.</li>
-  <li>A trial merge of <code>thinh-branch</code> with <code>feature/task-c-studio</code> (<code>git merge-tree</code>, nothing written) is clean. Task C never changed the controller, <code>module/</code> or the tests, so after merging, its old controller is replaced and nothing calls the removed <code>to_dict()</code>.</li>
+  <li>A trial merge of <code>thinh-branch</code> with <code>feature/task-c-studio</code> (<code>git merge-tree</code>, nothing written) has no text conflicts. <strong>Correction found in step 7:</strong> <code>ui/studio.py</code> line 109 (<code>remove_rule</code>) still calls the removed <code>op.to_dict()</code>, so 2 of Task C's 17 UI tests fail after the merge. The fix is one line in their file; see <a href="#s7-ui">7d</a>.</li>
   <li><code>requirements.txt</code> now matches Task C's branch byte for byte (<code>streamlit&gt;=1.55</code>, <code>PyYAML&gt;=6.0</code>). Identical changes on both sides don't conflict.</li>
 </ul>
 
@@ -871,8 +871,110 @@ def to_dict(self):
 </section>
 
 <section id="step7">
-<h2>Step 7: test sweep <span class="status todo">next</span></h2>
-<p><strong>Plan:</strong> every step so far shipped its own tests (purity, Undo, What-If and export are already covered), so step 7 becomes a sweep. Measure line coverage of <code>module/</code> and fill the gaps; add one purity check that runs every command type through <code>step</code> and confirms the input state is untouched; and apply the agreed one-line fixes to the teammates' tests so the full suite is green.</p>
+<h2>Step 7: test sweep <span class="status done">done</span></h2>
+<p><strong>Files:</strong> <code>parserAnalyzer/tests/test_semantics.py</code>, <code>parserAnalyzer/tests/test_facades.py</code>, <code>parserAnalyzer/tests/test_pipeline.py</code> (Hung's file: two tests fixed), <code>module/ASTUtils.py</code> (one dead property removed)</p>
+
+<h3>Purpose</h3>
+<p>Steps 1–6 each shipped their own tests. Step 7 checks the whole set: it runs every command type through one purity test, measures which lines the tests never run and fills the gaps, and fixes the last red tests so the full suite is green on <code>thinh-branch</code>.</p>
+
+<h3>7a. Purity across every command type</h3>
+<p>One list holds an accepted and a rejected example of each of the six commands. Two tests run all of them through <code>step</code>:</p>
+<pre><code>def every_command():
+    """One accepted and one rejected example of each command type."""
+    return [
+        DeclareOp("actuator", ["lamp"], "den", BoolLit(False)),           # ok
+        DeclareOp("actuator", ["fan"], "kitchen", BoolLit(False)),         # duplicate
+        MutateOp("set", "kitchen", "fan", BoolLit(True)),                  # ok
+        MutateOp("set", "kitchen", "temp", UnitLit(1, "C")),               # read-only
+        MutateOp("simulate", "kitchen", "temp", UnitLit(30, "C")),         # ok, fires the rule
+        MutateOp("simulate", "kitchen", "temp", BoolLit(True)),            # wrong type
+        RuleOp(...), hot_rule(),                                            # ok / duplicate
+        DeleteRuleOp(1), DeleteRuleOp(9),                                   # ok / missing
+        QueryOp("kitchen", "temp", "fahrenheit"), QueryOp("ghost"),         # ok / unknown room
+        ShowOp("devices"), ShowOp("rules"), ShowOp("symbol table"),
+    ]
+
+def test_no_command_changes_its_input_state(self):
+    state = self.house()
+    before = state.to_dict()
+    for op in every_command():
+        step(state, op)
+        self.assertEqual(state.to_dict(), before, op)</code></pre>
+<p>The second test runs each command twice on the same state and expects equal results (same <code>Ok</code> value, or an <code>Err</code> with the same <code>fields</code>). Together they show <code>step</code> is a pure function: <strong>no side effects</strong> and <strong>the same input always gives the same output</strong>. Earlier steps tested this for one or two commands; this covers all of them, including the rejected forms.</p>
+
+<h3>7b. Coverage</h3>
+<p>Measured with the <code>coverage</code> package (installed into <code>.venv</code> only; it is a dev tool, so it is <em>not</em> in <code>requirements.txt</code>):</p>
+<table>
+  <tr><th>File</th><th>Before step 7</th><th>After</th><th>Lines still not run, and why</th></tr>
+  <tr><td><code>module/utilFunction.py</code></td><td>97% (11 lines)</td><td>99% (2)</td><td>2 <code>raise TypeError("unknown expression")</code> guards at the end of a <code>match</code> (in <code>type_of</code> and <code>eval_expr</code>)</td></tr>
+  <tr><td><code>module/ASTUtils.py</code></td><td>97% (4)</td><td>98% (3)</td><td>The abstract <code>Expr.to_dict</code>, an "unknown unit" guard the grammar can't reach, and an "unknown node" guard for a corrupted save file</td></tr>
+  <tr><td><code>module/Exporter.py</code></td><td>100%</td><td>100%</td><td></td></tr>
+  <tr><td><code>controller/getResponseForUser.py</code></td><td>90% (21)</td><td>91% (19)</td><td>All remaining lines are Hung's coaching code; <code>run_command</code> and <code>get_response_for_user</code> are fully covered</td></tr>
+</table>
+<p>The guards stay on purpose: if a new node type is ever added to the grammar and forgotten in <code>step</code>, the program fails loudly instead of returning <code>None</code>. One guard got a test anyway (<code>step(state, "turn on the fan")</code> raises <code>TypeError</code>), because it marks the line between a <em>user</em> mistake (an <code>Err</code> value) and a <em>programming</em> mistake (an exception).</p>
+
+<h3>7c. Gaps filled</h3>
+<table>
+  <tr><th>Branch that never ran</th><th>New test</th></tr>
+  <tr><td><code>Environment.lookup</code> (raises <code>ScopeError</code> through <code>unwrap</code>)</td><td><code>test_env_lookup_returns_the_device_or_raises</code></td></tr>
+  <tr><td>The <code>rooms</code> and <code>_latched</code> compatibility setters</td><td><code>test_rooms_and_latch_setters_make_no_undo_point</code></td></tr>
+  <tr><td><code>Environment._save</code> (called directly by Task C's <code>ui/studio.py</code>)</td><td><code>test_save_writes_the_current_house</code></td></tr>
+  <tr><td><code>type_of</code>: the <em>left</em> operand of a comparison fails its own type check (<code>(20C + 5M) &gt; 10C</code>)</td><td><code>test_a_type_error_inside_the_left_operand_is_reported</code></td></tr>
+  <tr><td><code>DomusSyntaxError.with_explanation</code> (from your commit <code>fecd747</code>; still used by Task C's controller copy)</td><td><code>test_with_explanation_replaces_the_text_and_keeps_the_error</code></td></tr>
+  <tr><td><code>HomeState.__copy__</code></td><td>one line added to <code>test_copying_a_state_returns_the_same_object</code></td></tr>
+  <tr><td><code>run_command</code>'s last-resort <code>except</code>: a bug inside <code>step</code></td><td><code>test_a_bug_in_step_is_an_internal_error_not_a_crash</code> (uses <code>mock.patch</code> to make <code>step</code> raise)</td></tr>
+</table>
+<p><strong>Removed:</strong> <code>BinExpr.is_comparison</code>. It dates from the first release and is not used on any branch (<code>main</code>, <code>thinh-branch</code>, <code>feature/task-c-studio</code>).</p>
+
+<h3>7d. Teammates' tests: the suite is green</h3>
+<p>Hung's <code>test_pipeline.py</code> had two failing tests. Both are fixed on <code>thinh-branch</code>:</p>
+<div class="pair">
+<div><p class="label">Before</p>
+<pre><code>def env_reset_rules(self):
+    self.env.rules.clear()
+
+# room-less verb-named device test
+for off in ("kitchen fan", "kitchen alarm", "den switch"):
+    self.say("turn off " + off)
+reply = self.say(text)          # fan off == switch off: already true
+...
+self.say("make kitchen temp 25C")</code></pre></div>
+<div><p class="label">After</p>
+<pre><code>def env_reset_rules(self):
+    self.env.rules = ()
+    self.say("turn off kitchen switch")   # start from false
+
+for off in ("kitchen fan", "kitchen alarm"):
+    self.say("turn off " + off)
+self.say("turn on den switch")    # register while false
+reply = self.say(text)
+...
+self.say("turn off den switch")
+self.say("make kitchen temp 25C") # false -> true: fires</code></pre></div>
+</div>
+<p>Two separate problems. <code>.clear()</code> fails because <code>env.rules</code> is a tuple since step 2. Once that was fixed, both tests still failed, and they already failed on untouched <code>origin/main</code>: they registered a rule whose condition was <em>already true</em> and expected it to fire. Under the agreed edge-triggered rules (compat #1, your commit <code>4ab5c96</code>) such a rule waits for the next false → true change. The fix keeps what each test checks (the phrasing parses to the right canonical DSL, and the rule fires) and only makes the condition start false.</p>
+
+<h3 id="s7-ui">Found while sweeping: Task C's <code>remove_rule</code></h3>
+<p>Running Task C's own UI tests (<code>tests/ui</code>) on a trial merge of the two branches showed 2 of 17 failing: <code>ui/studio.py</code> still calls <code>op.to_dict()</code>, which step 6 removed. The fix is one line in their file, because <code>action</code> already returns the reply:</p>
+<div class="pair">
+<div><p class="label">ui/studio.py, before</p>
+<pre><code>op.action(trial)
+reply = dict(op.to_dict(), debug=...)</code></pre></div>
+<div><p class="label">After</p>
+<pre><code>reply = dict(op.action(trial), debug=...)</code></pre></div>
+</div>
+<p>With that line changed on the trial merge, all 17 UI tests pass. It is phucan08's file and doesn't exist on <code>thinh-branch</code>, so it is listed for them below and as the first item of step 8.</p>
+
+<h3>Edge cases handled</h3>
+<table>
+  <tr><th>Edge case</th><th>What happens now</th><th>Proof</th></tr>
+  <tr><td>Any command, accepted or rejected, on a shared state</td><td>The input state is unchanged</td><td><code>test_no_command_changes_its_input_state</code></td></tr>
+  <tr><td>Running the same command twice</td><td>Identical results, errors included</td><td><code>test_every_command_is_deterministic</code></td></tr>
+  <tr><td>Something that isn't a command reaches <code>step</code></td><td><code>TypeError</code>: a bug, not a user error</td><td><code>test_an_unknown_command_is_a_programming_error</code></td></tr>
+  <tr><td>A type error nested inside the left side of a comparison</td><td>Reported as <code>mismatch</code>, the right side isn't needed</td><td><code>test_a_type_error_inside_the_left_operand_is_reported</code></td></tr>
+  <tr><td>A crash inside <code>step</code> during chat</td><td>An <code>internal</code> reply; the history is unchanged</td><td><code>test_a_bug_in_step_is_an_internal_error_not_a_crash</code></td></tr>
+  <tr><td>Task C's direct assignments to <code>rooms</code> / <code>rules</code> / <code>_latched</code></td><td>Replace the current house without an undo point</td><td><code>test_rooms_and_latch_setters_make_no_undo_point</code></td></tr>
+</table>
 </section>
 
 <section id="step8">
@@ -891,7 +993,20 @@ def to_dict(self):
 .\.venv\Scripts\python.exe -m unittest discover -s parserAnalyzer/tests -k PureCore -k StructuredError -v   # step 3
 .\.venv\Scripts\python.exe -m unittest discover -s parserAnalyzer/tests -k StepTests -v   # step 4
 .\.venv\Scripts\python.exe -m unittest discover -s parserAnalyzer/tests -k RunAndUndo -v  # step 5
-.\.venv\Scripts\python.exe -m unittest discover -s parserAnalyzer/tests -p test_facades.py -v   # step 6</code></pre>
+.\.venv\Scripts\python.exe -m unittest discover -s parserAnalyzer/tests -p test_facades.py -v   # step 6
+.\.venv\Scripts\python.exe -m unittest discover -s parserAnalyzer/tests -k Purity -k CoverageGap -v   # step 7
+
+# coverage (one-time install into the venv: .\.venv\Scripts\python.exe -m pip install coverage)
+.\.venv\Scripts\python.exe -m coverage run --source=module,controller -m unittest discover -s parserAnalyzer/tests
+.\.venv\Scripts\python.exe -m coverage report -m</code></pre>
+<p class="label">Results after step 7 (2026-12-24, on <code>thinh-branch</code>)</p>
+<table>
+  <tr><th>Code base</th><th>Result</th></tr>
+  <tr><td><code>thinh-branch</code> (Hung's Task B + steps 1–7)</td><td><strong>285 tests: all pass</strong>, 1 skipped (the "ANTLR not generated" check, skipped because it is generated)</td></tr>
+  <tr><td>Coverage</td><td><code>module/</code> + controller 96%; your files 98–100%</td></tr>
+  <tr><td>Trial merge with <code>origin/main</code></td><td>Clean</td></tr>
+  <tr><td>Trial merge with <code>feature/task-c-studio</code></td><td>Clean merge; 285/285 core tests pass. UI tests: 15/17 as merged, <strong>17/17</strong> with phucan08's one-line <code>remove_rule</code> fix (<a href="#s7-ui">7d</a>)</td></tr>
+</table>
 <p class="label">Results after step 6 (on <code>thinh-branch</code>)</p>
 <table>
   <tr><th>Code base</th><th>Result</th></tr>
@@ -932,19 +1047,23 @@ def to_dict(self):
 
 <h3>Hung (Task B), <code>parserAnalyzer/tests/test_pipeline.py</code> on <code>origin/main</code></h3>
 <ol>
-  <li><strong>Two lines need changing</strong> (lines 1182 and 1220). <code>env.rules</code> is immutable now:
+  <li><strong>Done on <code>thinh-branch</code> in step 7:</strong> lines 1182 and 1220 changed, because <code>env.rules</code> is immutable now:
 <pre><code>self.env.rules.clear()      →      self.env.rules = ()</code></pre>
-  The new form also resets the latches; the old one silently left them misaligned.</li>
+  The new form also resets the latches; the old one silently left them misaligned. Items 1 and 5 together are the only changes to your test file (see <a href="#step7">step 7d</a>).</li>
   <li><strong>Step 6 edited <code>controller/getResponseForUser.py</code> on <code>thinh-branch</code></strong>: new <code>run_command</code>, <code>vocabulary_from_state</code> and <code>internal_error_reply</code>; <code>get_response_for_user</code> now calls <code>run_command</code>; the <code>DomusError</code> import was replaced by <code>Err, Ok, step</code>. Normalizer, coaching and the reply/debug contract are unchanged. Please avoid editing <code>get_response_for_user</code>/<code>vocabulary_from_env</code> on <code>main</code> until this merges.</li>
   <li><strong><code>main.py</code> crashes on any input the bot can't understand</strong> (<code>KeyError: 'explanation'</code>, also on untouched <code>origin/main</code>). <code>render_reply</code> reads the old v1 syntax fields <code>explanation</code>, <code>input</code> and <code>column</code>, which the new controller doesn't return. Fix: show <code>reply["message"]</code> and <code>reply["suggestions"]</code> for syntax replies, as for the other errors.</li>
   <li><strong>Compat #3 is ready</strong> (step 3). Every engine error now has <code>err.fields</code>; see the <a href="#fields">field table</a>. Messages are unchanged, so the regexes in <code>_type()</code>/<code>_scope()</code> keep working until you switch. <code>module.utilFunction.extract_refs(expr)</code> also does the same job as your <code>_refs()</code> helper, if you want to reuse it (controller importing module is fine; compat #2 only forbids the reverse).</li>
-  <li><strong>Two tests fail already, without this work:</strong> <code>test_rule_condition_on_a_device_named_switch_with_a_comparison</code> and <code>test_a_room_less_verb_named_device_on_the_right_of_a_comparison</code>. Each loops over several phrasings. From the second pass on, the rule is registered while its condition is <em>already true</em> (the switch is still on from the previous pass; "fan off == switch off" is true at once). Under the agreed edge-triggered semantics, such a rule waits for the next false → true change, so it does not fire. The tests assume level-triggered firing, which compat #1 rules out. Fix: make the condition false before registering in each pass (for example <code>turn off kitchen switch</code> first), then make it true.</li>
+  <li><strong>Two tests fail already, without this work:</strong> <code>test_rule_condition_on_a_device_named_switch_with_a_comparison</code> and <code>test_a_room_less_verb_named_device_on_the_right_of_a_comparison</code>. Each loops over several phrasings. From the second pass on, the rule is registered while its condition is <em>already true</em> (the switch is still on from the previous pass; "fan off == switch off" is true at once). Under the agreed edge-triggered semantics, such a rule waits for the next false → true change, so it does not fire. The tests assume level-triggered firing, which compat #1 rules out. <strong>Fixed on <code>thinh-branch</code> in step 7:</strong> each pass now makes the condition false before registering, then true. The phrasings and canonical-DSL checks are unchanged.</li>
 </ol>
 
 <h3>phucan08 (Task C), <code>parserAnalyzer/tests/test_pipeline.py</code> on <code>feature/task-c-studio</code></h3>
 <pre><code>self.assertEqual(self.env.rules, [])      →      self.assertEqual(self.env.rules, ())</code></pre>
+<p>Only needed while testing your branch on its own: that line is from an older copy of Hung's file, and the step 7 trial merge takes his newer version, which doesn't have it.</p>
 <p>Step 6 facades for you: <code>run_command(history, text)</code> and <code>get_response_for_user</code> in the controller, <code>preview_what_if(state, room, sensor, value)</code> in <code>module.utilFunction</code>, and <code>export_home_assistant_yaml</code>/<code>_json(state)</code> in <code>module.Exporter</code> (same mapping as your <code>ui/export.automations</code>, plus an <code>id</code>). <code>requirements.txt</code> on <code>thinh-branch</code> is identical to yours, and a trial merge of the two branches is clean.</p>
-<p><code>ui/studio.py</code> works unchanged for now: <code>deepcopy</code>, <code>_save()</code> and assigning <code>rooms</code>/<code>rules</code>/<code>_latched</code> are all supported. In step 8 it can switch to <code>env.state</code> and the new preview API.</p>
+<p><strong>One line in <code>ui/studio.py</code> must change</strong> (<code>remove_rule</code>, line 108–109), because step 6 removed <code>op.to_dict()</code>:</p>
+<pre><code>op.action(trial)
+reply = dict(op.to_dict(), debug=...)      →      reply = dict(op.action(trial), debug=...)</code></pre>
+<p>Without it, deleting a rule from the Rules page crashes after the merge (2 of your 17 UI tests fail); with it, all 17 pass. Everything else in <code>ui/studio.py</code> works unchanged: <code>deepcopy</code>, <code>_save()</code> and assigning <code>rooms</code>/<code>rules</code>/<code>_latched</code> are all supported. In step 8 it can switch to <code>env.state</code> and the new preview API.</p>
 
 <h3>For whoever updates <code>PROJECT_SPEC.md</code> §6 Status and §9 Changelog</h3>
 <pre><code>§6 Implemented and verified:
@@ -952,10 +1071,15 @@ def to_dict(self):
   latches inside state, save-then-switch commit) | test_semantics.py: 10 new tests
   (FrozenAstTests, HomeStateTests) + 12 for step 3 (PureCoreTests, StructuredErrorTests);
   + 9 for step 4 (StepTests) + 10 for step 5 (RunAndUndoTests)
-  + 14 for step 6 (test_facades.py);
-  full suite passes except noted test_pipeline lines |
+  + 14 for step 6 (test_facades.py) + 9 for step 7 (PurityTests, CoverageGapTests);
+  full suite passes (285 tests, 1 skipped); module/ coverage 98-100% |
 
 §9 Changelog:
+- 2026-12-24 — Task A step 7: purity and determinism tests across every command type,
+  coverage gaps filled (module/ at 98-100%); Hung's two edge-trigger tests in
+  test_pipeline.py fixed to start their conditions false; removed unused
+  BinExpr.is_comparison. Task C must change one line in ui/studio.py remove_rule
+  (op.to_dict() -> the reply returned by op.action).
 - 2026-12-22 — Task A step 6: run_command(history, text) in the controller wraps the
   normalizer/parser pipeline and step(); get_response_for_user saves its result;
   preview_what_if(state, room, sensor, value); module/Exporter.py exports supported

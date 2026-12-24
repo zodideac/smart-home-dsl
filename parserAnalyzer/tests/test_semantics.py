@@ -16,7 +16,8 @@ from _paths import ROOT  # noqa: F401  (puts project root on sys.path)
 from module.ASTUtils import (DeleteRuleOp, BinExpr, BoolLit, DeclareOp, DeviceRef, MutateOp,
                              QueryOp, RuleOp, ShowOp, UnitLit, convert_unit)
 from module.Database import Database
-from module.utilFunction import (UNDO_LIMIT, Device, DomusError, DomusTypeError, Environment,
+from module.utilFunction import (UNDO_LIMIT, Device, DomusError, DomusSyntaxError,
+                                 DomusTypeError, Environment,
                                  Err, History, HomeState, MutabilityError, Ok, RuleError,
                                  ScopeError, check_expr, check_scope, compile_rule, eval_expr,
                                  extract_refs, step, type_of, unwrap)
@@ -481,6 +482,7 @@ class HomeStateTests(unittest.TestCase):
 
     def test_copying_a_state_returns_the_same_object(self):
         env = kitchen_env()
+        self.assertIs(copy.copy(env.state), env.state)
         self.assertIs(copy.deepcopy(env.state), env.state)
         clone = copy.deepcopy(env)                                  # ui/studio.py previews this way
         run(clone, MutateOp("simulate", "kitchen", "temp", UnitLit(30, "C")))
@@ -764,6 +766,94 @@ class RunAndUndoTests(unittest.TestCase):
         self.assertEqual(len(later.states), 2)
         self.assertEqual(later.undo(), Ok(start))
         self.assertIsInstance(start.undo(), Err)
+
+
+def every_command():
+    """One accepted and one rejected example of each command type."""
+    temp = DeviceRef("kitchen", "temp")
+    return [
+        DeclareOp("actuator", ["lamp"], "den", BoolLit(False)),           # ok
+        DeclareOp("actuator", ["fan"], "kitchen", BoolLit(False)),         # duplicate
+        MutateOp("set", "kitchen", "fan", BoolLit(True)),                  # ok
+        MutateOp("set", "kitchen", "temp", UnitLit(1, "C")),               # read-only
+        MutateOp("simulate", "kitchen", "temp", UnitLit(30, "C")),         # ok, fires the rule
+        MutateOp("simulate", "kitchen", "temp", BoolLit(True)),            # wrong type
+        RuleOp(BinExpr("<", temp, UnitLit(10, "C")), "kitchen", "alarm", BoolLit(True)),  # ok
+        hot_rule(),                                                         # duplicate
+        DeleteRuleOp(1),                                                    # ok
+        DeleteRuleOp(9),                                                    # missing
+        QueryOp("kitchen", "temp", "fahrenheit"),                           # ok
+        QueryOp("ghost"),                                                   # unknown room
+        ShowOp("devices"), ShowOp("rules"), ShowOp("symbol table"),
+    ]
+
+
+class PurityTests(unittest.TestCase):
+    """Step 7: step() never changes the house it is given, for every command."""
+
+    def house(self):
+        env = kitchen_env()
+        run(env, hot_rule())
+        return env.state
+
+    def test_no_command_changes_its_input_state(self):
+        state = self.house()
+        before = state.to_dict()
+        for op in every_command():
+            step(state, op)
+            self.assertEqual(state.to_dict(), before, op)
+
+    def test_every_command_is_deterministic(self):
+        state = self.house()
+        for op in every_command():
+            first, second = step(state, op), step(state, op)
+            self.assertIs(type(first), type(second), op)
+            if isinstance(first, Ok):
+                self.assertEqual(first.value, second.value, op)
+            else:
+                self.assertEqual(first.error.fields, second.error.fields, op)
+
+    def test_an_unknown_command_is_a_programming_error(self):
+        with self.assertRaises(TypeError):
+            step(self.house(), "turn on the fan")
+
+
+class CoverageGapTests(unittest.TestCase):
+    """Step 7: branches the earlier tests never ran."""
+
+    def test_env_lookup_returns_the_device_or_raises(self):
+        env = kitchen_env()
+        self.assertEqual(env.lookup("kitchen", "temp"), Device("sensor", "temp", 20.0))
+        with self.assertRaises(ScopeError):
+            env.lookup("kitchen", "ghost")
+
+    def test_rooms_and_latch_setters_make_no_undo_point(self):
+        env = Environment(Database(None))
+        env.rooms = {"den": {"lamp": Device("actuator", "bool", False)}}
+        env.rules = [RuleOp(BoolLit(True), "den", "lamp", BoolLit(True))]
+        env._latched = (True,)
+        self.assertEqual(env.lookup("den", "lamp").value, False)
+        self.assertEqual(env._latched, (True,))
+        self.assertFalse(env.history.can_undo)
+
+    def test_save_writes_the_current_house(self):
+        env, saved = kitchen_env(), []
+        env.db.save = saved.append
+        env._save()                                  # ui/studio.py calls this directly
+        self.assertEqual(saved, [env.state.to_dict()])
+
+    def test_a_type_error_inside_the_left_operand_is_reported(self):
+        state = kitchen_env().state
+        bad_left = BinExpr("+", UnitLit(20, "C"), UnitLit(5, "M"))           # Temp + Time
+        result = type_of(state, BinExpr(">", bad_left, UnitLit(10, "C")))
+        self.assertIsInstance(result, Err)
+        self.assertEqual(result.error.fields["reason"], "mismatch")
+
+    def test_with_explanation_replaces_the_text_and_keeps_the_error(self):
+        err = DomusSyntaxError("extraneous input 'x'", line=1, column=5)
+        self.assertIs(err.with_explanation("Remove the stray 'x'."), err)
+        self.assertEqual((err.explanation, err.message),
+                         ("Remove the stray 'x'.", "extraneous input 'x'"))
 
 
 if __name__ == "__main__":

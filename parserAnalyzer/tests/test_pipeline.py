@@ -1179,7 +1179,8 @@ class StatusAndSwitchEndToEndTests(TaskBCase):
         self.assertEqual(self.say("what is kitchen switch")["value"], "off")
 
     def env_reset_rules(self):
-        self.env.rules.clear()
+        self.env.rules = ()
+        self.say("turn off kitchen switch")      # rules are edge-triggered: start from false
 
 
 # --------- round 3 end to end: show-status leads + room-less verb-named device on the RHS (ANTLR)
@@ -1217,14 +1218,16 @@ class ShowStatusAndRhsEndToEndTests(TaskBCase):
         for text in ("if kitchen fan == switch turn on kitchen alarm",
                      "if kitchen fan == switch turn kitchen alarm on",
                      "if kitchen fan is switch turn on kitchen alarm"):
-            self.env.rules.clear()
-            for off in ("kitchen fan", "kitchen alarm", "den switch"):
+            self.env.rules = ()
+            for off in ("kitchen fan", "kitchen alarm"):
                 self.say("turn off " + off)
+            self.say("turn on den switch")                       # register while false (edge-triggered)
             reply = self.say(text)
             self.assertTrue(reply["ok"], text)
             self.assertEqual(reply["debug"]["canonical_dsl"],
                              "when kitchen fan == den switch then set kitchen alarm to on", text)
-            self.say("make kitchen temp 25C")                   # fan off == switch off -> fires
+            self.say("turn off den switch")
+            self.say("make kitchen temp 25C")                   # fan off == switch off: false -> true, fires
             self.assertEqual(self.say("what is kitchen alarm")["value"], "on", text)
             self.say("turn off kitchen alarm")
             self.say("turn on den switch")                       # fan off != switch on -> quiet

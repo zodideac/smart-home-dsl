@@ -6,6 +6,7 @@
 """
 import json
 import unittest
+from unittest import mock
 
 import yaml
 
@@ -145,6 +146,14 @@ class RunCommandTests(unittest.TestCase):
         reply = self.get_response("add fan in kitchen", env)
         self.assertEqual((reply["ok"], reply["stage"]), (False, "internal"))
         self.assertIs(env.history, before)
+
+    def test_a_bug_in_step_is_an_internal_error_not_a_crash(self):
+        start = self.house()
+        with mock.patch("controller.getResponseForUser.step", side_effect=RuntimeError("bug")):
+            history, reply = self.run_command(start, "turn on kitchen fan")
+        self.assertIs(history, start)
+        self.assertEqual((reply["ok"], reply["stage"]), (False, "internal"))
+        self.assertIn("RuntimeError", reply["detail"])
 
 
 if __name__ == "__main__":

@@ -112,10 +112,6 @@ class BinExpr(Expr):
     left: Expr
     right: Expr
 
-    @property
-    def is_comparison(self):
-        return self.op in ORDER_OPS or self.op in EQUALITY_OPS
-
     def __str__(self):
         return "%s %s %s" % (self.left, self.op, self.right)
 
