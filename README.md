@@ -1,156 +1,60 @@
-<div align="center">
+# DOMUS Studio
 
-# 🏠 DOMUS 2.0
+Build a smart home in Streamlit, test a sensor reading and inspect the command the interface sends to ANTLR. This branch implements the **Member 3 (Task C)** interface against the current DOMUS engine.
 
-### Configure, simulate, and export your smart home—no YAML or syntax memorization required.
-A zero-memorization Smart-Home Studio powered by a **Functional Core**, **ANTLR4**, and **Streamlit**.
+![Dashboard with two rooms and independent device controls](docs/dashboard.png)
 
-![Python](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)
-![ANTLR](https://img.shields.io/badge/ANTLR-4.9.2-D2232A)
-![Streamlit](https://img.shields.io/badge/GUI-Streamlit-FF4B4B?logo=streamlit&logoColor=white)
-![Course](https://img.shields.io/badge/course-Principles%20of%20Programming%20Languages-6f42c1)
+## Run locally
 
-[Why DOMUS 2.0](#-why-domus-20) · [See It in Action](#-see-it-in-action) · [How It Works](#-how-it-works-under-the-hood) · [Quick Start](#-quick-start) · [Status](#-status)
+Use Python 3.10 or newer. Run these PowerShell commands from the repository root. The checked-in parser is ready to use. Java is needed only when regenerating the ANTLR files.
 
-</div>
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m streamlit run main.py --server.address localhost
+```
 
----
+Open the local URL printed by Streamlit. Stop the server with **Ctrl+C**. The application saves one shared home in `domus_state.json` in this checkout. Use a separate checkout for demonstrations. Reset clears the shared home after confirmation. Chat and Undo belong to the current browser session.
 
-## 💡 Why DOMUS 2.0?
+## Try a kitchen automation
 
-Setting up smart-home automations usually forces homeowners to write fragile **Home Assistant YAML** (`platform: numeric_state`, `entity_id`, indentation, manual `°F` to `°C` math) or memorize strict command keywords.
+1. On **Dashboard**, create a room called Kitchen with a Temperature sensor named temp at 20 C. Add a Fan in Kitchen with its initial state set to off.
+2. In **Automation**, choose Kitchen / Temp, select `>` and enter 80 F. Set Kitchen / Fan to on and save. A rule fires when its condition changes from false to true.
+3. On **What-If**, move the slider to 30 C. Compare the saved and preview columns. **Apply reading** saves the reading and the triggered action together.
+4. Open **Inspector Mode** and select the simulation. Review the canonical command, abstract syntax tree, room bindings and state changes. **Undo** restores 20 C and turns the fan off.
+5. Open **Export** to inspect a configuration draft. Verify entity IDs and units before importing.
 
-**DOMUS 2.0** works like a modern visual configurator on top of a database:
-1. **Configure without memorizing syntax:** Add rooms, sensors, and `when → then` rules using **Visual Builder cards & dropdowns** OR **casual English** (`"turn on living room fan"`).
-2. **Test safely before deploying:** Use the **"What-If" temperature slider** and **Undo** to simulate your house without breaking saved configs.
-3. **Export real automation configs:** Click once to export clean, unit-checked **Home Assistant YAML / JSON**.
-4. **Silent safety net under the hood:** An ANTLR4 parser + **pure Functional Programming engine** quietly blocks impossible logic (like adding `20°C + 5 minutes` or turning `"on"` a temperature sensor) before anything is saved or exported.
+[Rule builder](docs/automation.png) · [What-If](docs/preview.png) · [Chat](docs/chat.png) · [Export](docs/export.png)
 
----
+## Chat commands
 
-## 💬 See it in action
+On a fresh home, send one line at a time.
 
-**Casual Chat & Smart Normalization**
 ```text
-you   ▸ add sensor temp in living room at 20C
-domus ▸ Added temperature sensor "temp" in Living Room (20°C).
-
-you   ▸ add fan, alarm in living room
-domus ▸ Added fan and alarm in Living Room (both OFF).
-
-you   ▸ if living room temp > 80F turn on living room fan
-domus ▸ Automation saved: When Living Room Temp > 80°F (26.67°C), turn Living Room Fan ON.
-
-you   ▸ make living room temp 30C
-domus ▸ Living Room Temp is now 30°C.
-        ⚡ Automation triggered: Living Room Fan turned ON!
+define sensor temp in kitchen as 20C
+define actuator fan in kitchen as off
+when kitchen temp > 80F then set kitchen fan to on
+simulate kitchen temp to 30C
+what is kitchen fan?
+show rules
 ```
 
-**Helpful Guardrails (instead of cryptic compiler errors)**
-```text
-you   ▸ turn on living room temp
-domus ▸ Living Room Temp is a temperature sensor—it reads values like 30°C rather than turning on/off.
-        Tip: Try the What-If slider or "make living room temp 30C".
+The final query returns `kitchen fan is on.`. Chat also accepts a small set of shortcuts, including `turn off kitchen fan`, `make kitchen temp 25C` and `check kitchen`. Names with spaces become underscore identifiers. Use `living_room` or `"living room"` in canonical commands. The UI translates quoted names before parsing. The grammar itself is unchanged.
 
-you   ▸ if living room temp > 20C + 5m turn on fan
-domus ▸ Temperature (20°C) and time (5m) can't be added together, so I didn't save that rule.
+## Test
 
-you   ▸ turn on bedrom fan
-domus ▸ I couldn't find room "bedrom". Did you mean "living room", or would you like to create it?
+```powershell
+.\.venv\Scripts\python.exe parserAnalyzer/run.py test
+.\.venv\Scripts\python.exe -m unittest discover -s tests/ui -v
 ```
 
-**One-Click Export (`Home Assistant YAML`)**
-```yaml
-alias: Living Room Temp -> Fan
-trigger:
-  - platform: numeric_state
-    entity_id: sensor.living_room_temp
-    above: 26.67
-action:
-  - service: switch.turn_on
-    target:
-      entity_id: switch.living_room_fan
-```
+To regenerate after a grammar change, install Java and run `.\.venv\Scripts\python.exe parserAnalyzer/run.py gen` before testing. The repository includes the ANTLR 4.9.2 JAR.
 
-*(Need to inspect the compiler pipeline during Q&A? Flip on **Inspector Mode** in the sidebar to view the normalized canonical DSL, AST, scoped names, and immutable state diffs.)*
+## Integration status
 
----
+- The controller still checks every command. The Studio adapter uses temporary copies of the existing mutable environment for previews and keeps up to 30 undo entries per session. Reloading loses session history.
+- Chat shortcuts cover specific patterns. The complete Task B normalizer and the Task A immutable history API are separate work.
+- Export supports strict numeric sensor thresholds (`>` or `<`) and constant on/off actions. It rejects the entire export if a rule cannot be represented. Drafts assume Celsius or seconds and switch entities. The tests check serialized data. A live Home Assistant installation has not been tested.
+- The local app is intended for a single household demonstration. Multiple tabs share devices and rules. Refresh a stale view before editing.
 
-## 📖 Three Ways to Control Your Home
-
-| Mode | Best for | Examples |
-|---|---|---|
-| **Visual Studio** | Zero-syntax setup & testing | Click `+ Add Room`, pick templates, drag **What-If** slider, hit **Undo** |
-| **Casual Chat** | Fast natural phrasing | `"turn on living room fan"` · `"if kitchen temp > 80F turn on fan"` · `"how hot is kitchen temp in fahrenheit?"` |
-| **Canonical DSL** | Direct power-user / test commands | `define sensor temp in "living room" as 20C` · `when kitchen temp > 80F then set kitchen fan to on` |
-
----
-
-## ⚙️ How it works (Under the Hood)
-
-DOMUS keeps language machinery in **minor internal phases**, combining a human-friendly front-end with a **Functional Core, Imperative Shell** architecture:
-
-```mermaid
-flowchart LR
-    A["Visual Builder / Casual Chat"] --> B["Normalizer<br/>(multi-word names & intent)"]
-    B --> C["ANTLR4 Parser & Visitor<br/>(frozen AST)"]
-    C --> D["Pure Functional Core<br/>(unit check · match/case · filter/reduce)"]
-    D --> E["Live Dashboard · Undo · Home Assistant YAML"]
-    D -. friendly coaching .-> F["Actionable Hint"]
-```
-
-<details>
-<summary><b>🧠 Technical Highlights (Functional Programming, Names & Scope)</b></summary>
-
-<br>
-
-- **Functional Programming Core (Python 3.10+):**
-  - **Immutable Data:** Frozen AST nodes and `HomeState` (`@dataclass(frozen=True)`), enabling **Undo** and side-effect-free **What-If** previews.
-  - **Pure Functions & Recursion:** Pure `eval_expr` via `match`/`case` structural pattern matching and recursive dependency extraction.
-  - **First-Class Closures & Function Forms:** `when` rules compile to `(predicate, transform)` closures executed lazily via `filter` + `reduce`; `map`/`any`/`all`, `Ok`/`Err` pipeline composition, and curried unit converters (`convert_unit(from_u)(to_u)(val)`).
-- **Names & Scope Design:**
-  - **Name Forms:** Standard identifiers (`[a-zA-Z_][a-zA-Z0-9_]*`) plus quoted multi-word names (`"living room"`), normalized internally (`living_room`) and case-insensitive.
-  - **Reserved vs. Contextual Words:** Core command keywords stay reserved to guarantee unambiguous ANTLR4 parsing, while quoted names and contextual keywords prevent natural device names from failing.
-  - **Lexical Room Scoping:** Devices are scoped inside rooms (`kitchen.temp` vs `bedroom.temp`), binding kind/dimension at declaration time and values functionally at execution time.
-
-</details>
-
----
-
-## 🚀 Quick start
-
-**Requirements:** Python 3.10+, Java (only to generate ANTLR files), and `antlr4-4.9.2-complete.jar` placed in `parserAnalyzer/` (or the `antlr4` CLI from `antlr4-tools`).
-
-```bash
-# 1. install Python dependencies
-pip install -r requirements.txt
-
-# 2. generate the lexer / parser / visitor from Domus.g4
-python parserAnalyzer/run.py gen
-
-# 3. run tests
-python parserAnalyzer/run.py test
-
-# 4. launch Smart Home Studio
-streamlit run main.py
-```
-
----
-
-## 🧭 Status
-
-| | |
-|---|---|
-| ✅ | **v1 Semantic Baseline:** Symbol table, dimensional types, mutability, unit coercion, reactive rules, JSON persistence (**46 tests passed pre-pivot**) |
-| 🟡 | **v1 Pipeline Baseline:** `Domus.g4`, visitor, controller, Streamlit GUI (**awaiting first local `run.py gen` + `test` run**) |
-| ⬜ | **v2 Pivot (Planned):** Casual Normalizer + `QUOTED_ID` multi-word names (Task B) · Python 3.10+ FP Core + Undo + What-If + YAML Exporter (Task A) · Studio UI + hidden Inspector Mode (Task C) |
-
-See [`PROJECT_SPEC.md`](PROJECT_SPEC.md) for the full design decisions, interface contract, and 3-member task breakdown.
-
----
-
-<div align="center">
-
-*Built for the Principles of Programming Languages course.*
-
-</div>
+[Project specification](PROJECT_SPEC.md) · [Task C status](docs/task-c-status.md) · [Five-minute demo](docs/demo-script.md) · [Presentation](docs/DOMUS-Studio.pptx)
