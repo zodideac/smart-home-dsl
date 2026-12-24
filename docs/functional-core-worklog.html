@@ -1218,6 +1218,7 @@ text = export_home_assistant_yaml(state)    # or _json</code></pre></div>
   <li><code>ui/studio.py</code>: no more <code>deepcopy</code>/<code>detached</code>; <code>run</code> and <code>preview</code> call <code>run_command</code>, <code>remove_rule</code> calls <code>step</code>, saving goes through <code>env.commit</code>. Your undo list keeps its behaviour (per session, cleared if another session changed the home) but stores <code>(before, after)</code> <code>HomeState</code> pairs. Public methods and attributes are unchanged.</li>
   <li><code>ui/export.py</code>: <code>automations()</code> is replaced by <code>module.Exporter</code>; the page looks the same, and each automation gains an <code>id</code>.</li>
   <li><code>tests/ui</code>: two tests point at the new functions (<a href="#step8">8e</a>). All 17 pass.</li>
+  <li><code>docs/demo-script.md</code>: two lines updated: the What-If narration (a preview is an unsaved state, not a copy) and the defense answer to "Is the current core immutable?" (now yes).</li>
   <li><code>env.rooms</code>/<code>env.rules</code>/<code>env._latched</code> can no longer be assigned. Read <code>env.state</code> (or <code>env.snapshot()</code>), and change the house with <code>env.run(op)</code>, <code>run_command</code> + <code>env.commit</code>, or <code>Studio</code>.</li>
 </ul>
 <p>If you keep working on <code>feature/task-c-studio</code>, start from <code>thinh-branch</code> (or <code>main</code> after it merges) so you don't reintroduce the old adapter.</p>

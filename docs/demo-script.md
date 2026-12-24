@@ -28,7 +28,7 @@ when kitchen temp > 80F then set kitchen fan to on
 
 Select Kitchen / Temp and set the slider to 30 C. Point out both columns. Pause before applying.
 
-“80 °F is about 26.67 °C. The preview shows the fan turning on. The saved home still reads 20 °C. The preview uses a copy with persistence disabled.”
+“80 °F is about 26.67 °C. The preview shows the fan turning on. The saved home still reads 20 °C. The preview is a new house state that is never saved; the real home is untouched.”
 
 Click **Apply reading**. Point out the actual event. The updated preview can now show no new events because the condition is already true.
 
@@ -55,7 +55,7 @@ Show YAML, switch to JSON and point to the sensor, numeric threshold and switch 
 ## Defense questions
 
 - **Why still use ANTLR?** Both interaction paths need the same syntax and semantic checks. A form produces a command instead of writing directly to storage.
-- **Is the current core immutable?** The existing engine mutates an Environment. The UI adapter isolates trial executions by copying it. The planned functional core can replace that adapter.
+- **Is the current core immutable?** Yes. Every command is a pure step from one immutable HomeState to the next. The Environment only saves the new state and makes it current, so a preview is just a state that is never saved.
 - **Why do two readings above the limit trigger only once?** The rule tracks its previous truth value. It fires on a false-to-true transition.
 - **What belongs to Task C?** The Streamlit views, form-to-command translation, preview and undo controls, integration adapters, UI tests and demo. The shared grammar and execution engine remain separate.
 - **What happens when export cannot translate a rule?** The Studio identifies the first incompatible rule and withholds the download to avoid silently omitting logic.
