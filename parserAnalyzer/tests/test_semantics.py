@@ -4,23 +4,27 @@ Every expected value below is a hand-derived literal:
   80F = (80-32)*5/9 = 26.666...C      86F = 30C       212F = 100C
   10m = 600s
 """
+import copy
 import json
 import os
 import tempfile
 import unittest
+from dataclasses import FrozenInstanceError
 
 from _paths import ROOT  # noqa: F401  (puts project root on sys.path)
 
 from module.ASTUtils import (DeleteRuleOp, BinExpr, BoolLit, DeclareOp, DeviceRef, MutateOp,
-                             QueryOp, RuleOp, ShowOp, UnitLit)
+                             QueryOp, RuleOp, ShowOp, UnitLit, convert_unit)
 from module.Database import Database
-from module.utilFunction import (DomusTypeError, Environment, MutabilityError,
-                                 ScopeError)
+from module.utilFunction import (UNDO_LIMIT, Device, DomusError, DomusSyntaxError,
+                                 DomusTypeError, Environment,
+                                 Err, History, HomeState, MutabilityError, Ok, RuleError,
+                                 ScopeError, check_expr, check_scope, compile_rule, eval_expr,
+                                 extract_refs, step, type_of, unwrap)
 
 
 def run(env, op):
-    op.action(env)
-    return op.to_dict()
+    return env.run(op)
 
 
 def kitchen_env():
@@ -291,7 +295,7 @@ class ReactiveEvaluationTests(unittest.TestCase):
         run(env, hot_rule())
         run(env, hot_rule(op=">=", device="alarm"))
         run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(30, "C")))   # both latched true
-        env.delete_rule(DeleteRuleOp(1))
+        env.run(DeleteRuleOp(1))
         stay = run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(31, "C")))
         self.assertEqual(stay["triggered"], [])
 
@@ -417,6 +421,423 @@ class PersistenceTests(unittest.TestCase):
         self.assertEqual(snap["rooms"]["kitchen"]["fan"],
                          {"kind": "actuator", "type": "Bool", "value": "off"})
         self.assertEqual(snap["rules"], [RULE_TEXT])
+
+
+class FrozenAstTests(unittest.TestCase):
+    """Step 1: AST nodes are immutable values."""
+
+    def test_nodes_cannot_be_changed(self):
+        with self.assertRaises(FrozenInstanceError):
+            UnitLit(20, "C").number = 99
+        with self.assertRaises(FrozenInstanceError):
+            hot_rule().device = "alarm"
+
+    def test_equal_fields_mean_equal_nodes(self):
+        self.assertEqual(UnitLit(20, "c"), UnitLit(20.0, "C"))      # cleaned at construction
+        self.assertEqual(hot_rule(), hot_rule())
+        self.assertNotEqual(hot_rule(), hot_rule(device="alarm"))
+
+    def test_declare_names_become_a_tuple(self):
+        self.assertEqual(DeclareOp("actuator", ["fan"], "k", BoolLit(False)).names, ("fan",))
+
+    def test_running_an_op_does_not_change_its_equality(self):
+        env, rule = kitchen_env(), hot_rule()
+        run(env, rule)
+        self.assertEqual(rule, hot_rule())
+
+
+class HomeStateTests(unittest.TestCase):
+    """Step 2: a command builds a new HomeState and never edits the old one."""
+
+    def test_old_state_is_unchanged_after_a_command(self):
+        env = kitchen_env()
+        run(env, hot_rule())
+        before = env.state
+        run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(30, "C")))
+        self.assertEqual(before.rooms["kitchen"]["fan"].value, False)
+        self.assertEqual(before.rules[0][1], False)                 # latch was off
+        self.assertEqual(env.state.rooms["kitchen"]["fan"].value, True)
+        self.assertEqual(env.state.rules[0][1], True)
+
+    def test_rooms_and_devices_are_read_only(self):
+        env = kitchen_env()
+        with self.assertRaises(TypeError):
+            env.rooms["kitchen"]["fan"] = Device("actuator", "bool", True)
+        with self.assertRaises(FrozenInstanceError):
+            env.rooms["kitchen"]["fan"].value = True
+
+    def test_caller_dict_cannot_leak_into_the_state(self):
+        rooms = {"kitchen": {"fan": Device("actuator", "bool", False)}}
+        state = HomeState(rooms)
+        rooms["kitchen"]["alarm"] = Device("actuator", "bool", False)
+        self.assertEqual(list(state.rooms["kitchen"]), ["fan"])
+
+    def test_each_rule_keeps_its_latch_after_a_delete(self):
+        env = kitchen_env()
+        run(env, hot_rule())
+        run(env, hot_rule(limit=UnitLit(50, "C"), device="alarm"))
+        run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(30, "C")))   # only rule 1 is true
+        env.run(DeleteRuleOp(1))
+        self.assertEqual(env.state.rules, ((hot_rule(limit=UnitLit(50, "C"), device="alarm"), False),))
+
+    def test_copying_a_state_returns_the_same_object(self):
+        env = kitchen_env()
+        self.assertIs(copy.copy(env.state), env.state)
+        self.assertIs(copy.deepcopy(env.state), env.state)
+        clone = copy.deepcopy(env)
+        run(clone, MutateOp("simulate", "kitchen", "temp", UnitLit(30, "C")))
+        self.assertEqual(value(env, "kitchen", "temp"), "20C")
+
+    def test_failed_save_keeps_the_current_state(self):
+        env = kitchen_env()
+        before = env.state
+
+        def broken_save(state):
+            raise OSError("disk full")
+        env.db.save = broken_save
+        with self.assertRaises(OSError):
+            run(env, MutateOp("set", "kitchen", "fan", BoolLit(True)))
+        self.assertIs(env.state, before)
+
+
+class PureCoreTests(unittest.TestCase):
+    """Step 3: pure evaluation, results instead of exceptions, curried units."""
+
+    def test_convert_unit_is_curried(self):
+        self.assertEqual(convert_unit("F")("C")(212), 100)
+        to_celsius = convert_unit("F")("C")                  # partial application
+        self.assertEqual([to_celsius(32), to_celsius(86)], [0, 30])
+        self.assertEqual(convert_unit("M")("S")(10), 600)
+        with self.assertRaises(ValueError):
+            convert_unit("C")("M")                            # Temp vs Time
+
+    def test_extract_refs_walks_the_tree_left_to_right(self):
+        e = BinExpr("+", BinExpr("+", DeviceRef("a", "x"), UnitLit(1, "C")), DeviceRef("b", "y"))
+        self.assertEqual(extract_refs(e), (DeviceRef("a", "x"), DeviceRef("b", "y")))
+        self.assertEqual(extract_refs(UnitLit(1, "C")), ())
+
+    def test_check_scope_returns_the_first_missing_device(self):
+        state = kitchen_env().state
+        e = BinExpr("+", DeviceRef("kitchen", "nope"), DeviceRef("attic", "x"))
+        result = check_scope(state, e)
+        self.assertIsInstance(result, Err)
+        self.assertEqual(result.error.fields["device"], "nope")
+
+    def test_checks_return_results_instead_of_raising(self):
+        state = kitchen_env().state
+        self.assertEqual(type_of(state, BinExpr(">", DeviceRef("kitchen", "temp"), UnitLit(80, "F"))),
+                         Ok("bool"))
+        bad = type_of(state, BinExpr("+", UnitLit(20, "C"), UnitLit(5, "M")))
+        self.assertIsInstance(bad, Err)
+        self.assertIsInstance(bad.error, DomusTypeError)
+
+    def test_scope_is_checked_before_types(self):
+        state = kitchen_env().state
+        e = BinExpr("+", BinExpr("+", DeviceRef("kitchen", "temp"), UnitLit(5, "M")),
+                    DeviceRef("attic", "x"))
+        self.assertIsInstance(check_expr(state, e).error, ScopeError)
+
+    def test_err_skips_the_rest_of_the_chain(self):
+        calls = []
+        Err(ScopeError("x")).then(lambda v: calls.append(v))
+        self.assertEqual(calls, [])
+        self.assertEqual(Ok(2).then(lambda v: Ok(v * 10)), Ok(20))
+        with self.assertRaises(ScopeError):
+            unwrap(Err(ScopeError("x")))
+
+    def test_eval_expr_is_pure(self):
+        state = kitchen_env().state
+        e = BinExpr("+", DeviceRef("kitchen", "temp"), UnitLit(50, "F"))   # 20C + 10C
+        self.assertEqual(eval_expr(state, e), 30)
+        self.assertEqual(eval_expr(state, e), 30)                          # same input, same output
+        self.assertEqual(state, kitchen_env().state)                       # input untouched
+
+
+class StructuredErrorTests(unittest.TestCase):
+    """Step 3 / compat #3: every error carries its facts as data in `fields`."""
+
+    def fields_of(self, error_type, env, op):
+        with self.assertRaises(error_type) as caught:
+            run(env, op)
+        return caught.exception.fields
+
+    def test_scope_fields(self):
+        env = kitchen_env()
+        self.assertEqual(self.fields_of(ScopeError, env, QueryOp("attic", "x")),
+                         {"reason": "unknown_room", "room": "attic", "device": "x"})
+        self.assertEqual(self.fields_of(ScopeError, env, QueryOp("kitchen", "x"))["reason"],
+                         "unknown_device")
+        self.assertEqual(self.fields_of(ScopeError, env, DeclareOp("actuator", ["fan"], "kitchen",
+                                                                    BoolLit(True))),
+                         {"reason": "duplicate", "room": "kitchen", "device": "fan"})
+
+    def test_mutability_fields(self):
+        env = kitchen_env()
+        self.assertEqual(self.fields_of(MutabilityError, env,
+                                        MutateOp("set", "kitchen", "temp", UnitLit(1, "C"))),
+                         {"reason": "read_only", "room": "kitchen", "device": "temp", "verb": "set"})
+        self.assertEqual(self.fields_of(MutabilityError, env,
+                                        MutateOp("simulate", "kitchen", "fan", BoolLit(True)))["reason"],
+                         "not_sensor")
+        rule = RuleOp(BoolLit(True), "kitchen", "temp", UnitLit(1, "C"))
+        self.assertEqual(self.fields_of(MutabilityError, env, rule)["verb"], "rule")
+
+    def test_type_fields(self):
+        env = kitchen_env()
+        temp_plus_time = MutateOp("simulate", "kitchen", "temp",
+                                  BinExpr("+", UnitLit(20, "C"), UnitLit(5, "M")))
+        self.assertEqual(self.fields_of(DomusTypeError, env, temp_plus_time),
+                         {"reason": "mismatch", "op": "+", "left": "20C", "left_type": "Temp",
+                          "right": "5M", "right_type": "Time"})
+        bool_math = MutateOp("set", "kitchen", "fan", BinExpr("+", BoolLit(True), BoolLit(False)))
+        self.assertEqual(self.fields_of(DomusTypeError, env, bool_math)["reason"], "bool_math")
+        self.assertEqual(self.fields_of(DomusTypeError, env,
+                                        MutateOp("simulate", "kitchen", "temp", BoolLit(True))),
+                         {"reason": "wrong_value", "room": "kitchen", "device": "temp",
+                          "expected": "Temp", "got": "Bool"})
+        not_bool = RuleOp(UnitLit(1, "C"), "kitchen", "fan", BoolLit(True))
+        self.assertEqual(self.fields_of(DomusTypeError, env, not_bool),
+                         {"reason": "not_boolean", "got": "Temp"})
+        self.assertEqual(self.fields_of(DomusTypeError, env, QueryOp("kitchen", "fan", "minutes"))["reason"],
+                         "unit")
+
+    def test_rule_fields(self):
+        env = kitchen_env()
+        run(env, hot_rule())
+        self.assertEqual(self.fields_of(RuleError, env, hot_rule()), {"reason": "duplicate", "index": 1})
+        self.assertEqual(self.fields_of(RuleError, env, DeleteRuleOp(5)),
+                         {"reason": "missing", "index": 5, "count": 1})
+
+    def test_messages_are_unchanged(self):
+        env = kitchen_env()
+        with self.assertRaises(DomusTypeError) as caught:
+            run(env, MutateOp("simulate", "kitchen", "temp", BinExpr("+", UnitLit(20, "C"), UnitLit(5, "M"))))
+        self.assertEqual(caught.exception.message,
+                         "'+' cannot be applied to Temp (20C) and Time (5M).")
+
+
+class StepTests(unittest.TestCase):
+    """Step 4: step(state, op) is the one pure transition."""
+
+    def test_step_returns_the_next_state_and_leaves_the_input_alone(self):
+        state = kitchen_env().state
+        result = step(state, MutateOp("set", "kitchen", "fan", BoolLit(True)))
+        self.assertIsInstance(result, Ok)
+        after, reply = result.value
+        self.assertEqual(after.rooms["kitchen"]["fan"].value, True)
+        self.assertEqual(state.rooms["kitchen"]["fan"].value, False)
+        self.assertEqual(reply["value"], "on")
+
+    def test_same_input_same_output(self):
+        state, op = kitchen_env().state, MutateOp("simulate", "kitchen", "temp", UnitLit(30, "C"))
+        self.assertEqual(step(state, op).value[0], step(state, op).value[0])
+
+    def test_rejection_is_a_value_not_an_exception(self):
+        result = step(kitchen_env().state, MutateOp("set", "kitchen", "temp", UnitLit(1, "C")))
+        self.assertIsInstance(result, Err)
+        self.assertIsInstance(result.error, MutabilityError)
+
+    def test_read_only_commands_return_the_same_state(self):
+        state = kitchen_env().state
+        for op in (QueryOp("kitchen"), QueryOp("kitchen", "temp"), ShowOp("devices"),
+                   ShowOp("rules"), ShowOp("symbol table")):
+            self.assertIs(step(state, op).value[0], state)
+
+    def test_read_only_commands_never_save(self):
+        env = kitchen_env()
+
+        def broken_save(state):
+            raise OSError("disk full")
+        env.db.save = broken_save
+        self.assertEqual(value(env, "kitchen", "temp"), "20C")       # would raise if it saved
+
+    def test_what_if_is_just_step_without_commit(self):
+        env = kitchen_env()
+        run(env, hot_rule())
+        preview, reply = step(env.state, MutateOp("simulate", "kitchen", "temp", UnitLit(30, "C"))).value
+        self.assertEqual(len(reply["triggered"]), 1)
+        self.assertEqual(preview.rooms["kitchen"]["fan"].value, True)
+        self.assertEqual(value(env, "kitchen", "fan"), "off")         # the real house is unchanged
+
+    def test_compile_rule_gives_two_closures(self):
+        state = kitchen_env().state
+        predicate, transform = compile_rule(hot_rule())
+        self.assertFalse(predicate(state))                             # 20C > 80F is false
+        hot = state.with_value("kitchen", "temp", 30.0)
+        self.assertTrue(predicate(hot))
+        self.assertEqual(transform(hot).rooms["kitchen"]["fan"].value, True)
+
+    def test_later_rules_see_earlier_effects_in_one_pass(self):
+        env = kitchen_env()
+        run(env, hot_rule())                                            # temp > 80F -> fan on
+        run(env, RuleOp(BinExpr("==", DeviceRef("kitchen", "fan"), BoolLit(True)),
+                        "kitchen", "alarm", BoolLit(True)))             # fan on -> alarm on
+        fired = run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(30, "C")))["triggered"]
+        self.assertEqual([t["target"] for t in fired], ["kitchen.fan", "kitchen.alarm"])
+
+    def test_rules_are_checked_in_a_single_pass(self):
+        env = kitchen_env()
+        run(env, RuleOp(BinExpr("==", DeviceRef("kitchen", "fan"), BoolLit(True)),
+                        "kitchen", "alarm", BoolLit(True)))             # checked first
+        run(env, hot_rule())
+        fired = run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(30, "C")))["triggered"]
+        self.assertEqual([t["target"] for t in fired], ["kitchen.fan"])
+        self.assertEqual(value(env, "kitchen", "alarm"), "off")
+        again = run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(31, "C")))["triggered"]
+        self.assertEqual([t["target"] for t in again], ["kitchen.alarm"])   # its edge, next time
+
+
+class RunAndUndoTests(unittest.TestCase):
+    """Step 5: one entry point (run) and an undo history of HomeState values."""
+
+    def test_run_returns_the_full_reply(self):
+        reply = kitchen_env().run(QueryOp("kitchen", "fan"))
+        self.assertEqual((reply["ok"], reply["op"], reply["value"]), (True, "QueryOp", "off"))
+
+    def test_undo_restores_the_previous_house(self):
+        env = kitchen_env()
+        run(env, MutateOp("set", "kitchen", "fan", BoolLit(True)))
+        self.assertEqual(env.undo()["op"], "Undo")
+        self.assertEqual(value(env, "kitchen", "fan"), "off")
+
+    def test_undo_restores_latches_so_the_rule_can_fire_again(self):
+        env = kitchen_env()
+        run(env, hot_rule())
+        hot = MutateOp("simulate", "kitchen", "temp", UnitLit(30, "C"))
+        self.assertEqual(len(run(env, hot)["triggered"]), 1)
+        env.undo()
+        self.assertEqual((value(env, "kitchen", "temp"), value(env, "kitchen", "fan")), ("20C", "off"))
+        self.assertEqual(len(run(env, hot)["triggered"]), 1)          # the edge is back
+
+    def test_nothing_to_undo(self):
+        env = Environment(Database(None))
+        with self.assertRaises(DomusError) as caught:
+            env.undo()
+        self.assertEqual(caught.exception.fields, {"reason": "empty_history"})
+
+    def test_queries_and_rejected_commands_make_no_undo_point(self):
+        env = kitchen_env()                                           # 2 declares
+        run(env, QueryOp("kitchen"))
+        run(env, ShowOp("rules"))
+        with self.assertRaises(MutabilityError):
+            run(env, MutateOp("set", "kitchen", "temp", UnitLit(1, "C")))
+        self.assertEqual(len(env.history.states), 3)                  # empty house + 2 declares
+
+    def test_undo_is_saved(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "s.json")
+            env = Environment(Database(path))
+            run(env, DeclareOp("actuator", ["fan"], "kitchen", BoolLit(False)))
+            run(env, MutateOp("set", "kitchen", "fan", BoolLit(True)))
+            env.undo()
+            self.assertEqual(value(Environment(Database(path)), "kitchen", "fan"), "off")
+
+    def test_failed_save_on_undo_keeps_the_history(self):
+        env = kitchen_env()
+        before = env.history
+
+        def broken_save(state):
+            raise OSError("disk full")
+        env.db.save = broken_save
+        with self.assertRaises(OSError):
+            env.undo()
+        self.assertIs(env.history, before)
+
+    def test_history_is_bounded(self):
+        env = Environment(Database(None))
+        run(env, DeclareOp("actuator", ["fan"], "kitchen", BoolLit(False)))
+        for i in range(UNDO_LIMIT + 5):
+            run(env, MutateOp("set", "kitchen", "fan", BoolLit(i % 2 == 0)))
+        for _ in range(UNDO_LIMIT):
+            env.undo()
+        self.assertFalse(env.history.can_undo)
+
+    def test_the_house_cannot_be_assigned_directly(self):
+        env = kitchen_env()
+        for name in ("state", "rooms", "rules"):
+            with self.assertRaises(AttributeError, msg=name):
+                setattr(env, name, ())                # only run, undo and commit change it
+
+    def test_history_is_a_pure_value(self):
+        start = History()
+        later = start.push(kitchen_env().state)
+        self.assertEqual(len(start.states), 1)
+        self.assertEqual(len(later.states), 2)
+        self.assertEqual(later.undo(), Ok(start))
+        self.assertIsInstance(start.undo(), Err)
+
+
+def every_command():
+    """One accepted and one rejected example of each command type."""
+    temp = DeviceRef("kitchen", "temp")
+    return [
+        DeclareOp("actuator", ["lamp"], "den", BoolLit(False)),           # ok
+        DeclareOp("actuator", ["fan"], "kitchen", BoolLit(False)),         # duplicate
+        MutateOp("set", "kitchen", "fan", BoolLit(True)),                  # ok
+        MutateOp("set", "kitchen", "temp", UnitLit(1, "C")),               # read-only
+        MutateOp("simulate", "kitchen", "temp", UnitLit(30, "C")),         # ok, fires the rule
+        MutateOp("simulate", "kitchen", "temp", BoolLit(True)),            # wrong type
+        RuleOp(BinExpr("<", temp, UnitLit(10, "C")), "kitchen", "alarm", BoolLit(True)),  # ok
+        hot_rule(),                                                         # duplicate
+        DeleteRuleOp(1),                                                    # ok
+        DeleteRuleOp(9),                                                    # missing
+        QueryOp("kitchen", "temp", "fahrenheit"),                           # ok
+        QueryOp("ghost"),                                                   # unknown room
+        ShowOp("devices"), ShowOp("rules"), ShowOp("symbol table"),
+    ]
+
+
+class PurityTests(unittest.TestCase):
+    """Step 7: step() never changes the house it is given, for every command."""
+
+    def house(self):
+        env = kitchen_env()
+        run(env, hot_rule())
+        return env.state
+
+    def test_no_command_changes_its_input_state(self):
+        state = self.house()
+        before = state.to_dict()
+        for op in every_command():
+            step(state, op)
+            self.assertEqual(state.to_dict(), before, op)
+
+    def test_every_command_is_deterministic(self):
+        state = self.house()
+        for op in every_command():
+            first, second = step(state, op), step(state, op)
+            self.assertIs(type(first), type(second), op)
+            if isinstance(first, Ok):
+                self.assertEqual(first.value, second.value, op)
+            else:
+                self.assertEqual(first.error.fields, second.error.fields, op)
+
+    def test_an_unknown_command_is_a_programming_error(self):
+        with self.assertRaises(TypeError):
+            step(self.house(), "turn on the fan")
+
+
+class CoverageGapTests(unittest.TestCase):
+    """Step 7: branches the earlier tests never ran."""
+
+    def test_env_lookup_returns_the_device_or_raises(self):
+        env = kitchen_env()
+        self.assertEqual(env.lookup("kitchen", "temp"), Device("sensor", "temp", 20.0))
+        with self.assertRaises(ScopeError):
+            env.lookup("kitchen", "ghost")
+
+    def test_a_type_error_inside_the_left_operand_is_reported(self):
+        state = kitchen_env().state
+        bad_left = BinExpr("+", UnitLit(20, "C"), UnitLit(5, "M"))           # Temp + Time
+        result = type_of(state, BinExpr(">", bad_left, UnitLit(10, "C")))
+        self.assertIsInstance(result, Err)
+        self.assertEqual(result.error.fields["reason"], "mismatch")
+
+    def test_with_explanation_replaces_the_text_and_keeps_the_error(self):
+        err = DomusSyntaxError("extraneous input 'x'", line=1, column=5)
+        self.assertIs(err.with_explanation("Remove the stray 'x'."), err)
+        self.assertEqual((err.explanation, err.message),
+                         ("Remove the stray 'x'.", "extraneous input 'x'"))
 
 
 if __name__ == "__main__":

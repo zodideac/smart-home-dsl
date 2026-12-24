@@ -1,5 +1,7 @@
 # Project Specification: DOMUS 2.0 — A Human-First Smart-Home Studio Built on a Functional Core & ANTLR4
 
+> **Task C branch update.** The Studio UI now runs against the existing controller. See the [delivery checklist](docs/task-c-status.md) for current behavior and the remaining shared API work. The v2 architecture below describes the team target.
+
 > **For teammates and other AIs:** read Section 6 (Status) first. After you change anything, update
 > Section 6 and add a line to Section 9 (Changelog). Do not mark something "Verified" unless you ran it.
 

@@ -1,6 +1,8 @@
-"""Stages 1-5 glue: chat text -> Normalizer -> Lexer -> Parser -> AST -> Op.action().
+"""Stages 1-5 glue: chat text -> Normalizer -> Lexer -> Parser -> AST -> step(state, op).
 
-`get_response_for_user(text, env)` ALWAYS returns a dict and never raises.
+`run_command(history, text)` is the pure facade: (next_history, reply), nothing saved.
+`get_response_for_user(text, env)` runs it and saves through the Environment.
+Both ALWAYS return a reply dict and never raise.
 
 REPLY DICT (the contract for the UI / Task C)
 ---------------------------------------------
@@ -49,7 +51,7 @@ for _p in (ROOT, _COMPILED):
 from controller.normalizer import (Coaching, Vocabulary, display_name,  # noqa: E402
                                    normalize)
 from module.Database import Database  # noqa: E402
-from module.utilFunction import DomusError, DomusSyntaxError, Environment  # noqa: E402
+from module.utilFunction import DomusSyntaxError, Environment, Err, Ok, step  # noqa: E402
 
 DEFAULT_DB_PATH = os.path.join(ROOT, "domus_state.json")
 SCOPE_KINDS = {"unknown_room", "unknown_device", "ambiguous"}
@@ -118,15 +120,15 @@ def describe_ast(node):
 
 
 # --------------------------------------------------------------------- environment
-def vocabulary_from_env(env):
-    """Read-only name snapshot for the normalizer and the coach.
-
-    TODO(Task A): when the engine moves to an immutable HomeState, only this
-    function needs to change (build the same {room: {device: (kind, dtype)}} dict).
-    """
+def vocabulary_from_state(state):
+    """Read-only name snapshot of a HomeState for the normalizer and the coach."""
     return Vocabulary.of({
         room: {name: (dev.kind, dev.dtype) for name, dev in devices.items()}
-        for room, devices in env.rooms.items()})
+        for room, devices in state.rooms.items()})
+
+
+def vocabulary_from_env(env):
+    return vocabulary_from_state(env.state)
 
 
 _default_env = None
@@ -307,6 +309,15 @@ def coaching_reply(coaching, debug, parser_detail=""):
                           coaching=coaching.kind)}
 
 
+def internal_error_reply(err, debug):
+    """A bug must never crash the chat window."""
+    return {"ok": False, "stage": "internal", "error_type": "Internal Error",
+            "message": "Something went wrong on my side.", "suggestions": [],
+            "detail": repr(err),
+            "debug": dict(debug, stage="internal", error_type="Internal Error",
+                          error_source="internal", technical_message=repr(err))}
+
+
 def semantic_error_reply(err, op, vocab, debug):
     coaching = friendly_error(err, op, vocab)
     return {"ok": False, "stage": "semantic", "error_type": err.label,
@@ -343,22 +354,34 @@ def compile_command(text, vocab):
     return op, debug
 
 
-def get_response_for_user(text, env=None):
-    env = env if env is not None else get_default_env()
+def run_command(history, text):
+    """Pure facade: (history, raw text) -> (next_history, reply). Saves nothing.
+    Read-only and rejected commands return the same history object."""
     debug = new_debug(text)
     try:
-        vocab = vocabulary_from_env(env)
+        state = history.current
+        vocab = vocabulary_from_state(state)
         op, debug = compile_command(text, vocab)
         if op is None:
-            return debug                     # a ready-made coaching reply
+            return history, debug            # a ready-made coaching reply
+        match step(state, op):
+            case Err(err):
+                return history, semantic_error_reply(err, op, vocab, debug)
+            case Ok((next_state, reply)):
+                next_history = history if next_state is state else history.push(next_state)
+                return next_history, dict({"ok": True, "op": type(op).__name__}, **reply,
+                                          debug=dict(debug, stage="executed"))
+    except Exception as err:
+        return history, internal_error_reply(err, debug)
+
+
+def get_response_for_user(text, env=None):
+    """run_command on the Environment's history, then save the result."""
+    env = env if env is not None else get_default_env()
+    history, reply = run_command(env.history, text)
+    if history is not env.history:
         try:
-            op.action(env)
-        except DomusError as err:
-            return semantic_error_reply(err, op, vocab, debug)
-        return dict(op.to_dict(), debug=dict(debug, stage="executed"))
-    except Exception as err:  # a bug must never crash the chat window
-        return {"ok": False, "stage": "internal", "error_type": "Internal Error",
-                "message": "Something went wrong on my side.", "suggestions": [],
-                "detail": repr(err),
-                "debug": dict(debug, stage="internal", error_type="Internal Error",
-                              error_source="internal", technical_message=repr(err))}
+            env.commit(history)
+        except Exception as err:             # e.g. the disk is full: nothing changed
+            return internal_error_reply(err, reply["debug"])
+    return reply
