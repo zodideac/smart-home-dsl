@@ -1,6 +1,6 @@
 # Project Specification: DOMUS 2.0 — A Human-First Smart-Home Studio Built on a Functional Core & ANTLR4
 
-> **Task C branch update.** The Studio UI now runs against the existing controller. See the [delivery checklist](docs/task-c-status.md) for current behavior and the remaining shared API work. The v2 architecture below describes the team target.
+> **Integrated build** — `5348d84` combines the language controller, immutable engine and Studio UI. See the [Task C checklist](docs/task-c-status.md) and [test inventory](#7-test-inventory).
 
 > **For teammates and other AIs:** read Section 6 (Status) first. After you change anything, update
 > Section 6 and add a line to Section 9 (Changelog). Do not mark something "Verified" unless you ran it.
@@ -8,17 +8,14 @@
 ## 1. Project Overview & Academic Alignment
 We are building **DOMUS 2.0**, a Smart-Home Automation Configurator, Simulator, and Chatbot built for a **Principles of Programming Languages (PPL)** course project (HCMIU / VNU-HCMC).
 
-### Strategic Pivot ("The MySQL Analogy")
-Following instructor feedback, we are pivoting away from forcing users to memorize strict DSL syntax (just as modern database tools replace raw `SELECT ... WHERE ...` memorization with friendly configurators that output clean SQL).
+### Visual configuration and Chat
 
-In the smart-home domain, homeowners normally face ugly, error-prone **Home Assistant YAML / IoT JSON** (or strict DSL commands). **DOMUS 2.0** flips the experience:
-- **Major Phase (Human-First Studio):** Users configure and test their smart home effortlessly via a **Visual Guided Builder** (cards, sliders, rule dropdowns, What-If preview, Undo) or **Forgiving Casual Chat** (`"turn on living room fan"`, `"if kitchen temp > 80F turn on fan"`), and can **Export ready-to-use Home Assistant YAML / JSON**.
-- **Minor Phases (POPL Under the Hood):** Language processing and verification stay quietly behind the scenes—and can be inspected via an optional **"Under the Hood (Inspector Mode)"** toggle during presentation Q&A.
+A homeowner can select a sensor, threshold and action or type `if kitchen temp > 80F turn on kitchen fan`. Both paths use the same language checks. What-If previews the result before saving. Inspector Mode exposes the language pipeline on demand. Export produces Home Assistant configuration drafts for supported rules.
 
 ### Architecture: 5-Stage Pipeline + Functional Core
 1. **Stage 1 — Friendly Input & Normalization (`main.py`, `controller/normalizer.py`, `controller/getResponseForUser.py`):**
    - Accepts either **Visual Builder actions** or **Casual English / Canonical DSL** sentences.
-   - Deterministic normalizer resolves known multi-word names (`living room` $\to$ `"living room"`), expands casual phrases into canonical DSL, and provides `"Did you mean...?"` error coaching.
+   - `compile_command` tries the trimmed, lowercased DSL first. On a syntax failure, `normalize` uses the current vocabulary to resolve names and rewrite a supported phrase for a second parse, or returns coaching.
 2. **Stage 2 — Lexical Analysis (`DomusLexer.py` via ANTLR4):**
    - Tokenizes normalized input; supports standard `ID`, **`QUOTED_ID`** (`"living room"`), and contextual/reserved keywords.
 3. **Stage 3 — Syntax Analysis (`DomusParser.py` via ANTLR4):**
@@ -27,13 +24,14 @@ In the smart-home domain, homeowners normally face ugly, error-prone **Home Assi
    - Subclasses `DomusVisitor` to strip syntactic filler and construct **immutable (`@dataclass(frozen=True)`) AST `Op` nodes** (`DeclareOp`, `MutateOp`, `RuleOp`, `QueryOp`, `ShowOp`).
 5. **Stage 5 — Functional Core, Semantic Verification & Imperative Shell (`module/utilFunction.py`, `module/Exporter.py`, `module/Database.py`):**
    - **Functional Core (Python 3.10+ FP Checkmarks aligned with Course Slides 7 & 14):**
-     - **Immutable Data:** Frozen `HomeState` & AST nodes; every command is a pure transition `step(state, op) -> Result[(HomeState, events), DomusError]`, enabling free **Undo/History** and non-destructive **What-If Simulation**.
+     - **Immutable data.** `step(state, op)` returns `Ok((next_state, reply))` or `Err(error)`. The reply for a mutation includes `triggered` events.
      - **Pure Functions & Recursion:** Pure `eval_expr(state, expr)` using structural pattern matching (`match`/`case`) and recursive `extract_refs(expr)`.
      - **First-Class & Higher-Order Functions:** Reactive `when` rules compile into closures `(predicate: State -> bool, transform: State -> State)`.
-     - **Function Forms (`lambda`, `map`, `filter`, `reduce`, `compose`, `any`, `all`, `currying`):** Reactive firing via `filter` + `reduce`, house analytics via `map`/`filter`/`any`/`all`, pipeline composition (`Ok`/`Err`), and curried unit converters `convert_unit(from_u)(to_u)(val)`.
-     - **Lazy Evaluation:** Generator pipeline `(r for r in rules if r.predicate(state))` and lazy history diffing.
+     - **Function forms.** `check_scope` finds the first lookup error with `filter`. Checks compose with `.then()`. `fire_rules` uses `reduce` in registration order, carrying forward the state, latches and events. `convert_unit(from_u)(to_u)(value)` converts units.
+     - **Lazy evaluation.** Scope checks consume lookups on demand. Studio computes the visible state diff when a command finishes.
+
    - **Semantic Guards & Coercion:** Static room-level scoping, dimensional type checking (`Temp + Time` rejected before state changes), hardware mutability (`sensor` vs `actuator`), implicit unit normalization (`F -> C`, `m -> s`).
-   - **Imperative Shell:** Atomic JSON persistence (`Database.py`), Streamlit rendering (`main.py`), and Home Assistant YAML export (`Exporter.py`).
+   - **Imperative shell.** Studio selects the state to commit. `Environment.commit` saves it via `Database.save` before replacing the current history. Streamlit renders results and offers downloads from the pure exporter.
 
 ### Course Alignment: "Names - Forms" (Lecture Slides 5–9, 14–27)
 - **Name Forms:** Standard `[a-zA-Z_][a-zA-Z0-9_]*` **plus** `QUOTED_ID` (`"living room"`); internal canonicalization collapses whitespace and underscores (`"living room"` $\equiv$ `living_room`).
@@ -44,35 +42,21 @@ In the smart-home domain, homeowners normally face ugly, error-prone **Home Assi
 ---
 
 ## 2. Project Directory Layout
-```text
-smart-home-dsl/
-├── main.py                          # Smart Home Studio GUI (Visual Builder, Casual Chat, What-If, Undo, YAML Export, hidden Inspector)
-├── controller/
-│   ├── __init__.py
-│   ├── normalizer.py                # [PLANNED v2 - Task B] Casual-to-Canonical DSL normalizer & fuzzy error coach
-│   └── getResponseForUser.py        # Connects input -> Normalizer -> ANTLR Lexer/Parser -> ASTGeneration -> Pure step()
-├── module/
-│   ├── __init__.py
-│   ├── ASTGeneration.py             # Visitor class inheriting from DomusVisitor; converts Parse Tree -> frozen Op AST nodes
-│   ├── ASTUtils.py                  # Immutable AST nodes (DeclareOp, MutateOp, RuleOp, QueryOp, ShowOp, BinExpr, UnitLit, BoolLit, DeviceRef)
-│   ├── utilFunction.py              # [UPGRADING TO FP v2 - Task A] Immutable HomeState, Ok/Err pipeline, match/case eval, rule closures, filter/reduce
-│   ├── Exporter.py                  # [PLANNED v2 - Task A] Pure AST/HomeState -> Home Assistant YAML & JSON exporter
-│   └── Database.py                  # Persistent storage (loads/saves state & undo history to local JSON)
-├── parserAnalyzer/
-│   ├── Domus.g4                     # ANTLR4 grammar file (Parser & Lexer rules; upgrading for QUOTED_ID & contextual names)
-│   ├── run.py                       # `python parserAnalyzer/run.py gen` generates ANTLR files; `... test` runs all tests
-│   ├── antlr4-4.9.2-complete.jar    # (provide locally; or use the `antlr4` CLI from antlr4-tools)
-│   ├── CompiledFiles/               # Generated by ANTLR: DomusLexer.py, DomusParser.py, DomusVisitor.py
-│   └── tests/
-│       ├── _paths.py                # Puts project root on sys.path; detects whether ANTLR files exist
-│       ├── test_semantics.py        # Stage 4/5 & FP core tests, no ANTLR needed (46 v1 tests; expanding for FP/Undo/YAML)
-│       └── test_pipeline.py         # End-to-end tests through all 5 stages (15 v1 tests; expanding for casual input & quoted names)
-├── requirements.txt                 # antlr4-python3-runtime==4.9.2, streamlit
-├── .gitignore                       # Ignores domus_state.json and __pycache__
-├── PROJECT_SPEC.md                  # This file
-└── README.md                        # Public-facing overview, demo transcript, quick start
-```
-Runtime state is written to `domus_state.json` in the project root.
+
+| Path | Responsibility |
+|---|---|
+| `main.py`, `ui/studio.py` | Streamlit navigation, per-session log, preview, commit, reset and Undo |
+| `ui/home.py`, `ui/rules.py` | Device forms, switches, automation builder, rule removal and What-If |
+| `ui/chat.py`, `ui/language.py`, `ui/export.py` | Suggestions, Inspector, name helpers and downloads |
+| `controller/getResponseForUser.py`, `controller/normalizer.py` | Command pipeline, vocabulary, casual phrases and coaching |
+| `parserAnalyzer/Domus.g4`, `parserAnalyzer/CompiledFiles/` | Grammar and generated ANTLR 4.9.2 lexer, parser and visitor |
+| `module/ASTGeneration.py`, `module/ASTUtils.py` | Parse tree visitor, frozen expressions and operations |
+| `module/utilFunction.py` | Type and scope checks, evaluation, rule firing, HomeState, History and Environment |
+| `module/Database.py`, `module/Exporter.py` | Local JSON persistence and Home Assistant YAML/JSON drafts |
+| `parserAnalyzer/run.py`, `parserAnalyzer/tests/`, `tests/ui/` | Parser generation, engine and controller tests, separate UI suite |
+| `requirements.txt`, `README.md`, `docs/` | Dependencies, setup, demo, slides and implementation notes |
+
+`domus_state.json` stores rooms, devices and rules. Loading recomputes the rule latches from current readings. Session logs and Undo points live in memory.
 
 ---
 
@@ -92,64 +76,64 @@ Input is **case-insensitive**. Users may interact via **Visual Controls**, **Cas
 - **Operators:** `+ -` and `> < >= <= == !=`.
 - **Semantics:** `set` only on actuators; `simulate` only on sensors (triggers `when` closures). Casual commands auto-route valid targets based on declared kind while preserving safety guards on mismatched values/types.
 
-**Must-demo rejected inputs (Friendly Coaching + Minor-Phase Error)**
+### Rejected inputs for the demonstration
 
-| Input | Caught at | User-Facing Reply (Major Phase) | Inspector Detail (Minor Phase) |
-|---|---|---|---|
-| `hello domus bake me a pizza` | Stage 3 (parser) | Friendly fallback + clickable examples / suggestions | Syntax Error |
-| `if kitchen temp > 20C + 5m turn on fan` | Stage 5 (type checker) | "Temperature (`20C`) and time (`5m`) can't be added together—rule not saved." | Type Error (`Temp + Time`) |
-| `simulate kitchen temp as on` | Stage 5 (type checker) | "A temperature sensor expects a temperature (like `30C`), not `on`." | Type Error (`Bool` into `Temp`) |
-| `set kitchen temp to 100C` *(canonical)* / `turn on kitchen temp` | Stage 5 (mutability/type) | "`kitchen.temp` is a read-only sensor—use simulation (or the What-If slider) to test temperature changes." | Mutability / Type Error |
-| `turn on bedrom ac` | Stage 5 (scope + coach) | "I don't see room `bedrom` yet—did you mean `bedroom`? Or add it in the Builder!" | Scope Error (undeclared) |
+Start with a temperature sensor `kitchen.temp`, a fan `kitchen.fan` and an actuator `bedroom.ac`.
 
----
+| Input | Inspector source | Expected result |
+|---|---|---|
+| `hello domus bake me a pizza` | normalizer | Syntax Error with example commands |
+| `if kitchen temp > 20C + 5m turn on fan` | engine | Type Error for adding temperature and time |
+| `simulate kitchen temp as on` | engine | Type Error for a Boolean reading on a temperature sensor |
+| `turn on kitchen temp` | engine | Mutability Error with a suggested simulation |
+| `turn on bedrom ac` | normalizer | Scope Error with the suggestion `turn on bedroom ac` |
 
 ## 4. Design Decisions
-**Settled decisions (from v1):** Pure-Python AST/`Op` interpreter (no LLVM); keyword-before-`ID` lexer ordering; ANTLR 4.9.2; Streamlit GUI; JSON storage only; rule action is `set` only; registering a rule does not evaluate it immediately; Fahrenheit operands convert to Celsius before `+`/`-`; internal canonical units Celsius/seconds; all semantic checks run before state transitions; stdlib `unittest`.
 
-**New v2 Decisions (2026-12-20 — Pivot & FP Upgrade):**
-11. **Python 3.10+ Required:** Enables structural pattern matching (`match`/`case`) and clean union typing (`Ok | Err`) in the FP core.
-12. **Option B ("MySQL Analogy" + YAML Export):** DOMUS 2.0 positions itself as a zero-memorization configurator + simulator that exports validated **Home Assistant YAML / JSON** (`module/Exporter.py`).
-13. **Functional Core, Imperative Shell:** `ASTUtils.py` and `utilFunction.py` use frozen immutable state (`@dataclass(frozen=True)`), `Ok`/`Err` Result pipelines, pure recursion, rule closures, `filter`/`reduce`/`map`/`compose`/`currying`/`any`/`all`, and lazy evaluation. Side effects stay strictly in `Database.py` and `main.py`.
-14. **Undo & What-If Preview:** Powered directly by immutable `HomeState` history stacks—What-If runs `step()` without persisting or appending to committed history.
-15. **POPL in Minor Phases (Hidden Inspector Mode):** Main UI avoids compiler jargon (`show symbol table` becomes **"House Overview"** on surface; raw canonical DSL, AST, scope bindings, and FP state diffs sit behind an off-by-default sidebar toggle **"Inspector Mode"**).
-16. **Names - Forms Policy:** Support `QUOTED_ID` (`"living room"`) + contextual non-ambiguous keywords in `Domus.g4`, combined with `HomeState`-aware auto-quoting in `controller/normalizer.py` so homeowners can type spaces naturally without lexer/parser ambiguity.
-
----
+- Python 3.10+ supports structural pattern matching. The ANTLR 4.9.2 lexer puts keywords before `ID`. The grammar requires `EOF` after one sentence.
+- Expressions use Celsius and seconds internally. The engine converts Fahrenheit before arithmetic and rejects mixed dimensions.
+- Registration evaluates the condition to set its initial latch. A simulation fires a rule only on a false-to-true transition. Later rules see the effects of earlier rules in the same pass. A direct `set` skips this pass.
+- Preview computes a candidate state. Applying the reading evaluates the command again and commits the result. Undo restores the previous immutable state, including each rule’s latch.
+- Home Assistant export supports strict numeric sensor thresholds and constant Boolean actions. One unsupported rule blocks both formats.
 
 ## 5. How to Run
-```bash
-# Requires Python 3.10+, Java (for ANTLR generation), and antlr4-4.9.2-complete.jar in parserAnalyzer/
-pip install -r requirements.txt
-python parserAnalyzer/run.py gen     # generates CompiledFiles/ (needs Java)
-python parserAnalyzer/run.py test    # runs all unit & pipeline tests
-streamlit run main.py                # launches Smart Home Studio GUI
+
+From the repository root in PowerShell, use Python 3.10 or later. The generated parser is included. Regeneration uses Java and the bundled JAR.
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe parserAnalyzer/run.py gen
+.\.venv\Scripts\python.exe parserAnalyzer/run.py test
+.\.venv\Scripts\python.exe -m unittest discover -s tests/ui -v
+.\.venv\Scripts\python.exe -m streamlit run main.py --server.address localhost
 ```
 
----
+## 6. Status
 
-## 6. Status *(last updated 2026-12-20, after v2 pivot & team task plan; Task B update appended)*
+### Team responsibilities and integration
 
-### Implemented and verified (v1 baseline — pre-pivot)
-| Item | Evidence |
-|---|---|
-| `module/ASTUtils.py` (v1), `module/utilFunction.py` (v1), `module/Database.py` (v1) | 46 v1 semantic tests passed (before planned v2 FP refactor) |
+| Member | Delivered functionality | Main files |
+|---|---|---|
+| Nguyễn Hưng (Task B) | Grammar, name handling, normalizer, coaching and controller diagnostics | `controller/`, `parserAnalyzer/Domus.g4`, `module/ASTGeneration.py`, `test_pipeline.py` |
+| Member 2 (Task A) | Immutable AST and state, pure execution, history, export and migration of Studio to the functional core | `module/`, `controller/getResponseForUser.py`, `ui/studio.py`, `ui/export.py`, `test_semantics.py`, `test_facades.py` |
+| Member 3 (Task C) | Dashboard, rule builder, What-If, Undo, Chat, Inspector, export page, UI tests and demo materials | `main.py`, `ui/`, `tests/ui/`, `README.md`, `PROJECT_SPEC.md`, `docs/` |
 
-### Written (v1) but NOT yet run (needs ANTLR 4.9.2 + Java locally)
-| Item | What to do |
-|---|---|
-| `parserAnalyzer/Domus.g4`, `parserAnalyzer/run.py` | **Milestone 0 — DONE by Task B on 2026-12-20** (see "Task B Status"): v1 `gen` printed no errors/warnings; v1 baseline = 61 tests (46 semantic + 15 pipeline) all passed |
-| `module/ASTGeneration.py`, `controller/getResponseForUser.py`, `main.py`, `parserAnalyzer/tests/test_pipeline.py` | **DONE for the v1 files above**; `main.py` additionally driven headlessly (Streamlit `AppTest`) against the v2 controller, see "Task B Status". Task C has not run it in a real browser yet |
+### Task C Status — Smart Home Studio
 
-### Planned v2 Improvisations & 3-Member Task Table *(Task A and Task C: NOT yet implemented. Task B: implemented, see "Task B Status" below)*
+The Studio branch at `325a2f2` supplied the UI and its Task B integration. Commit `dbb6551` moved Studio to the functional core. The integrated build at `5348d84` includes both changes.
 
-| Member | Role | Planned Deliverables | Owned Files |
-|---|---|---|---|
-| **Nguyễn Hưng (Task B)** | **Language UX, Normalizer, Grammar & "Names - Forms" Lead** | • Run Milestone 0 (`gen` + `test`) baseline check.<br>• Build deterministic `controller/normalizer.py` (casual phrases $\to$ canonical DSL, `HomeState`-aware multi-word auto-quoting, `"Did you mean...?"` error coaching).<br>• Update `Domus.g4` & `ASTGeneration.py` for `QUOTED_ID` (`"living room"`) & contextual keywords.<br>• Expand `test_pipeline.py` for casual English & multi-word names.<br>• Own the **"Names - Forms"** defense in presentation. | `controller/normalizer.py`<br>`controller/getResponseForUser.py`<br>`parserAnalyzer/Domus.g4`<br>`module/ASTGeneration.py`<br>`parserAnalyzer/tests/test_pipeline.py` |
-| **Member 2 (Task A)** | **Functional Core, Engine & YAML Exporter Lead** | • Refactor `ASTUtils.py` & `utilFunction.py` to `@dataclass(frozen=True)` immutable AST/`HomeState` + `Ok`/`Err` Result pipeline (Python 3.10+ `match`/`case`).<br>• Implement all Lecture Slide 7 & 14 FP checkmarks (curried converters, rule closures, `filter`/`reduce`/`map`/`compose`/`any`/`all`, lazy generators).<br>• Add **Undo history stack** and non-destructive **What-If preview**.<br>• Build `module/Exporter.py` (Home Assistant YAML & JSON export).<br>• Update/expand `test_semantics.py` for FP, Undo, What-If & YAML. | `module/ASTUtils.py`<br>`module/utilFunction.py`<br>`module/Database.py`<br>`module/Exporter.py`<br>`parserAnalyzer/tests/test_semantics.py` |
-| **Member 3 (Task C)** | **Smart Home Studio UI, Guided Builder & Demo Lead** | • Redesign `main.py` into a **No-Syntax Smart Home Studio**:<br>  1. Visual Configurator (Room/Device cards, Guided Rule Builder dropdowns, **What-If Slider**, **Undo** button).<br>  2. Casual Chat with clickable prompt chips.<br>  3. **Export YAML / JSON** tab.<br>• Add sidebar **"Inspector Mode (Under the Hood)"** toggle (Off by default) showing canonical DSL, AST, Scope bindings & FP diffs.<br>• Author 5-min demo script & presentation slides. | `main.py`<br>`README.md`<br>`PROJECT_SPEC.md`<br>*(Slides & Demo Script)* |
+- **Dashboard and Automation.** Forms use `canonical_name`, `is_valid_name` and `to_dsl_name`. Labels use `display_name`. Confirmed removal checks the rule index and text, then calls `step` with `DeleteRuleOp`. Chat has no deletion production.
+- **Chat and Inspector.** Chat passes the original text to the controller, presents coaching and renders suggestions as clickable chips. Inspector defaults to off. Studio supplements controller diagnostics with device bindings and state changes.
+- **What-If, Undo and Export.** Preview leaves the session’s undo points intact. Each session retains up to 30 changes and refuses a stale Undo. The Export page calls the shared exporter for YAML and JSON.
 
-### Task B Status — Nguyễn Hưng *(updated 2026-12-21; polish rounds 2 and 3 appended)*
+See the [delivery checklist](docs/task-c-status.md), [demo script](docs/demo-script.md) and [presentation](docs/DOMUS-Studio.pptx). Section 7 records the integrated test run.
+
+### Task B verification history
+
+The following results describe Task B at `3cac1c9` before the functional core migration. Section 7 covers the merged application.
+
+#### Nguyễn Hưng *(updated 2026-12-21; polish rounds 2 and 3 appended)*
 
 **How this was verified:** AI sandbox with Java 21 + the real `antlr-4.9.2-complete.jar` (saved as `parserAnalyzer/antlr4-4.9.2-complete.jar`) + `antlr4-python3-runtime==4.9.2`. Everything marked **Verified** was run *after the final edit* of the files concerned: `python parserAnalyzer/run.py gen` (from an emptied `CompiledFiles/`) then `python parserAnalyzer/run.py test`.
 
@@ -170,23 +154,22 @@ streamlit run main.py                # launches Smart Home Studio GUI
 
 **Round 3 no-regression check (run):** same method, 306 distinct sentences × 5 vocabularies = 1530 comparisons of the normalizer before/after: 1447 identical, 83 differ, **0 outside the two intended families** (69 `show|view|display … status of` phrases, 14 rules with a verb-named device after an operator). `show kitchen status`, `show status`, `show devices`, `show house` and the rest of the show/query forms are unchanged.
 
-**File boundary check (run):** only `Domus.g4`, `ASTGeneration.py`, `normalizer.py`, `getResponseForUser.py`, `test_pipeline.py` (and this spec) changed; rounds 2 and 3 touched only `normalizer.py`, `test_pipeline.py` and this spec. `module/utilFunction.py`, `module/ASTUtils.py`, `module/Database.py`, `main.py`, `run.py`, `requirements.txt`, `_paths.py`, `test_semantics.py` are byte-identical to the v1 baseline (md5-compared). Names helpers live in `controller/normalizer.py`; friendly-error coaching lives in `controller/getResponseForUser.py`. (An earlier hand-off briefly contained `module/names.py`, `controller/coach.py`, `test_names.py`, `test_normalizer.py`, `test_coach.py`. **Delete them if you copied them**; they are folded into the files above.)
+#### Current language limits
 
-**NOT verified / known limits**
-- `streamlit run main.py` in a real browser. Only Streamlit's headless `AppTest` was used: 10 casual/canonical/failing turns rendered with no exception and the right error/warning widgets.
-- Interop with Task A's v2 engine (frozen AST, `Ok`/`Err`, `HomeState`): it does not exist yet. Compatibility is with the **current** `ASTUtils.py`/`utilFunction.py` only.
-- The normalizer is a fixed phrase table, not NLP: unusual phrasings get the "didn't understand" reply with runnable suggestions.
+The normalizer recognizes a fixed set of phrases. Unrecognized input gets coaching and example commands.
+
 - A then-less rule treats a verb-named word (e.g. a device called `switch`) as part of the **condition** when it is followed by a comparison operator, completes an exact declared room/device pair (`kitchen switch`), or directly follows an operator and names a device that exists in exactly one room (`fan == switch`). A room-less name that exists in **several** rooms is deliberately not guessed: the user gets coaching, and writing the room or using `then` resolves it.
 
 **Behaviour notes (v1 compatibility)**
-- Canonical DSL is always parsed first, so v1 syntax cannot regress.
+- The controller tries canonical DSL before casual interpretation. The grammar accepts declaration, mutation, rule, query and show statements. Use Automation for rule removal.
 - Casual extras: `please/the/a/an/my` ignored, trailing `? . !` ignored, `20 C` / `80 °F` / `10 minutes` accepted, `turn on|off`, `make|change <dev> …` (auto `simulate` for sensors / `set` for actuators), `if|whenever … turn on …`, `check <room>`, `how hot is …`, `list devices`, `show house`.
 - Bare `add fan in kitchen` creates an **actuator that starts off**; a **sensor must be given a value** (`at 20C`) or the user is coached.
-- In an **empty house**, any sentence that needs a room/device returns a `syntax`-stage coaching reply ("add a room first…"); this keeps the v1 rejection tests valid.
+- In an empty house, casual references can receive `empty_house` coaching. A syntactically valid DSL reference reaches the engine for scope checks.
 - Reserved words (cannot be names unless quoted): `define set simulate when then in as to what is of show on off true false`. Contextual words are legal names: `sensor actuator status devices rules symbol table celsius fahrenheit seconds minutes`. Quoted names: letter/underscore first, then letters/digits/space/`_`/`-`. `"Living Room"`, `living room`, `living_room`, `living__room`, `living-room` all become the single internal key `living_room`.
 
-#### Reply dict returned by `get_response_for_user(text, env) -> dict` (contract for Task C)
-Never raises. Keys are **additive over v1** (all v1 keys keep their meaning).
+#### Controller reply contract
+
+`run_command(history, text)` returns a history and a reply. `get_response_for_user(text, env)` also commits a changed history and returns the reply alone. Studio handles its own commit and can report `stage="storage"` on save failure.
 
 ```text
 success : {"ok": True, "op": "<OpClass>", "message": str, ...op-specific keys
@@ -194,10 +177,10 @@ success : {"ok": True, "op": "<OpClass>", "message": str, ...op-specific keys
            "debug": DEBUG}
 failure : {"ok": False,
            "stage": "syntax" | "semantic" | "internal",
-           "error_type": "Syntax Error" | "Scope Error" | "Type Error" | "Mutability Error" | "Internal Error",
+           "error_type": "Syntax Error" | "Scope Error" | "Type Error" | "Mutability Error" | "Rule Error" | "Error" | "Internal Error",
            "message": str,          # plain language, safe to show a homeowner
            "suggestions": [str],    # runnable sentences -> render as clickable chips (may be [])
-           "detail": str,           # technical text (v1 UI prints it for syntax errors)
+           "detail": str,           # technical diagnostic
            "debug": DEBUG}
 ```
 `DEBUG` always contains **exactly** these keys (value `None` when not applicable) — for the hidden Inspector toggle:
@@ -211,7 +194,7 @@ failure : {"ok": False,
 | `ast_repr` | readable dump of the `Op` tree, e.g. `MutateOp(verb='set', room='kitchen', device='fan', expr=BoolLit(value=True))` (`None` if no AST) |
 | `stage` | `executed` \| `syntax` \| `semantic` \| `internal` |
 | `error_type` | same label as the reply (`None` on success) |
-| `error_source` | `engine` (Stage 5 raised) \| `normalizer` (stopped before the engine; `technical_message` is engine-style wording) \| `internal` |
+| `error_source` | `engine` (Stage 5 returned Err) \| `normalizer` (stopped before the engine; `technical_message` is engine-style wording) \| `internal` |
 | `technical_message` | original engine/parser wording, e.g. `kitchen.temp is a read-only sensor. Use 'simulate' to change it.` |
 | `parser_message` | ANTLR's message for the text *as typed* when it did not parse (explains why normalization ran) |
 | `coaching` | coaching kind: `not_understood, typo_verb, incomplete, bad_name, missing_unit, rule_action, unknown_room, unknown_device, ambiguous, empty_house, mutability, type, scope, error` |
@@ -323,25 +306,27 @@ Real examples (captured from the running pipeline, house = `kitchen.temp` sensor
 }
 ```
 
-#### Open items for teammates (Task B → A / C) — please confirm
-1. **`run_command(history, raw_text)` ownership.** It must run the normalizer + ANTLR, so Task B proposes to expose it from `controller/getResponseForUser.py`, wrapping Task A's pure `step(state, op)`. Already available and state-free: `compile_command(text, vocab) -> (op, debug) | (None, reply)`. Until `step` exists, `get_response_for_user(text, env)` works on the v1 engine.
-2. **Task A — keep stable** (the coach reads them): error classes `ScopeError`, `MutabilityError`, `DomusTypeError` with `.label`/`.message`; Op attributes `verb, kind, names, room, device, cond, expr`; `str(expr)` printing literals like `20C`. Please add structured fields to errors (operand types/texts, offending name) so the two regexes in `getResponseForUser._type` can be deleted.
-3. **Task A — `HomeState` adapter:** only `vocabulary_from_env(env)` in `getResponseForUser.py` must change; it needs rooms → devices with `kind` and `dtype`.
-4. **Task C:** render `reply["suggestions"]` as chips and `reply["debug"]` in Inspector Mode; use `display_name()` (from `controller.normalizer`) for labels (the v1 sidebar shows the raw key `living_room`). README example `turn on bedrom fan` → "living room" is not what the code does: it suggests the closest declared room (e.g. `bedroom`) or says it can't find the room.
+### Shared interface contract
 
-### Shared Interface Contract (to avoid merge conflicts)
-- **Task B $\to$ Task A:** Normalizer produces canonical DSL (so all inputs pass through ANTLR $\to$ frozen `Op` AST), and `getResponseForUser` reads `HomeState` cleanly for multi-word auto-quoting and typo coaching.
-- **Task B $\to$ Task C:** `get_response_for_user(text, env) -> reply_dict` — exact shape and `debug` schema in "Task B Status" above.
-- **Task A $\to$ Task C:** Pure facade functions:
-  - `run_command(history, raw_text) -> (new_history, reply_dict)`
-  - `preview_what_if(state, room, sensor, value) -> (preview_state, fired_events)`
-  - `export_home_assistant_yaml(state) -> yaml_str`
-
----
+| Function | Input and result | Studio usage |
+|---|---|---|
+| `controller.getResponseForUser.run_command(history, text)` | Returns `(next_history, reply)`. Rejected commands and queries return the original history. | `Studio.run` commits a successful change. `Studio.preview` returns the reply and a snapshot of the candidate home. |
+| `module.utilFunction.preview_what_if(state, room, sensor, value)` | Takes an expression such as `UnitLit(30, "C")` and returns `Ok((preview_state, fired_events))` or `Err(error)`. | Available to Python callers. The slider uses the text command path through `run_command`. |
+| `Environment.commit(history)` | Writes the current state to JSON, then assigns the history. | Studio saves before recording an Undo point. |
+| `module.Exporter.home_assistant_automations(state)` | Returns `Ok(automations)` or the first `Err`. | Studio checks support before calling `export_home_assistant_yaml` or `export_home_assistant_json`. |
 
 ## 7. Test Inventory
-- `test_semantics.py` (46 v1 tests; expanding for v2): unit coercion, declarations, mutability, dimensional types, scope, reactive rules, persistence; v2 will add FP purity/immutability, Undo stack, What-If non-mutation, and YAML export tests.
-- `test_pipeline.py` (15 v1 tests, skipped until `gen`; expanding for v2): formal DSL, case-insensitivity, arithmetic, rejections; v2 will add casual English normalizer, `QUOTED_ID` multi-word names, contextual words, and error coaching tests.
+
+Verification of `5348d84` on 2026-12-25 used the project virtual environment.
+
+| Suite | Coverage | Result |
+|---|---|---|
+| `parserAnalyzer/run.py gen` | ANTLR 4.9.2 generation | Successful |
+| `parserAnalyzer/run.py test` | Semantics, parser, normalizer, controller, history and export | 282 passed, 1 conditional skip |
+| `test_pipeline.MissingAntlrTests` | Startup error when generated parser files are absent | 1 passed separately in an isolated copy |
+| `unittest discover -s tests/ui -v` | Studio session logic, Chat and Streamlit AppTest | 17 passed |
+
+Together these runs cover 300 distinct tests. The Streamlit health endpoint returned HTTP 200. Live Home Assistant import and presentation timing remain unverified.
 
 ## 8. Notes for AI Collaborators (Claude / Teammates)
 - Python version is **3.10+**. Use `@dataclass(frozen=True)`, `match`/`case`, and explicit type unions (`Ok | Err`).
@@ -350,6 +335,8 @@ Real examples (captured from the running pipeline, house = `kitchen.temp` sensor
 - Never mark ANTLR or v2 features "Verified" until `run.py gen`, `run.py test`, and `streamlit run main.py` have actually been executed.
 
 ## 9. Changelog
+- **2026-12-25 (Task C)** — Documented the integrated Studio at `5348d84`, the API migration in `dbb6551`, persistence, session Undo and the combined test results.
+- **2026-12-21 (Task C)** — Added Dashboard, Automation, What-If, Undo, export and demo materials. Integrated Task B name helpers, suggestion chips and Inspector traces in `325a2f2` with UI regression tests.
 - **2026-12-21 (Task B, polish round 3)** — `controller/normalizer.py`: added the leads `show|view|display [me] status of` (QUERY_LEADS stays longest-first) and a third skip rule in the then-less rule splitter (a verb-named word directly after a comparison operator that names a device in exactly one room is part of the condition). Both known limits listed after round 2 are closed. `parserAnalyzer/tests/test_pipeline.py`: +17 tests (`ShowStatusLeadTests`, `RightHandVerbNamedDeviceTests`, `ShowStatusAndRhsEndToEndTests`). Verified after the final edit: `gen` exit 0 with no warnings; `run.py test` → 216 tests, 215 OK, 1 skipped (`MissingAntlrTests`, run separately: OK); 46 semantic + 15 baseline pipeline unchanged and passing. No changes to Task A/C files, `Domus.g4`, `ASTGeneration.py` or `getResponseForUser.py`.
 - **2026-12-21 (Task B, polish round 2)** — `controller/normalizer.py`: added the leads `check|what's|whats|tell me … status of` (QUERY_LEADS stays longest-first) and made the then-less rule splitter skip verb-named devices (`kitchen switch`, `switch == on`) while still splitting at the first real action verb; `parserAnalyzer/tests/test_pipeline.py`: +23 tests (`StatusLeadTests`, `ActionVerbNamedDeviceTests`, `StatusAndSwitchEndToEndTests`). Verified after the final edit: `gen` exit 0 with no warnings; `run.py test` → 199 tests, 198 OK, 1 skipped (`MissingAntlrTests`, run separately: OK); 46 semantic + 15 baseline pipeline unchanged and passing. No changes to Task A/C files, `Domus.g4`, `ASTGeneration.py` or `getResponseForUser.py`.
 - **2026-12-20 (Task B)** — Ran Milestone 0 for real (v1: `gen` clean, 61/61 tests). Implemented `controller/normalizer.py`, rewrote `controller/getResponseForUser.py` (canonical-first, normalizer fallback, friendly coaching, `suggestions` + `debug` contract), upgraded `Domus.g4` (`QUOTED_ID`, `entityName`, contextual keywords) and `ASTGeneration.py` (`visitEntityName`), extended `test_pipeline.py` (v1 baseline kept byte-identical). Final run: 176 tests OK, 1 skipped (`MissingAntlrTests`, run separately: OK). Removed out-of-boundary files from an earlier hand-off (`module/names.py`, `controller/coach.py`, `test_names.py`, `test_normalizer.py`, `test_coach.py`).
