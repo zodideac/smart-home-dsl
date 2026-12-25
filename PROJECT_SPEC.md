@@ -1,6 +1,6 @@
 # Project Specification: DOMUS 2.0 — A Human-First Smart-Home Studio Built on a Functional Core & ANTLR4
 
-> **Integrated build** — `5348d84` combines the language controller, immutable engine and Studio UI. See the [Task C checklist](docs/task-c-status.md) and [test inventory](#7-test-inventory).
+> **Integrated build** — `5348d84` combines the language controller, immutable engine and Studio UI. See the [team responsibilities](#team-responsibilities-and-integration) and [test inventory](#7-test-inventory).
 
 > **For teammates and other AIs:** read Section 6 (Status) first. After you change anything, update
 > Section 6 and add a line to Section 9 (Changelog). Do not mark something "Verified" unless you ran it.
@@ -127,7 +127,7 @@ The Studio branch at `325a2f2` supplied the UI and its Task B integration. Commi
 - **Chat and Inspector.** Chat passes the original text to the controller, presents coaching and renders suggestions as clickable chips. Inspector defaults to off. Studio supplements controller diagnostics with device bindings and state changes.
 - **What-If, Undo and Export.** Preview leaves the session’s undo points intact. Each session retains up to 30 changes and refuses a stale Undo. The Export page calls the shared exporter for YAML and JSON.
 
-See the [delivery checklist](docs/task-c-status.md), [demo script](docs/demo-script.md) and [presentation](docs/DOMUS-Studio.pptx). Section 7 records the integrated test run.
+See the [kitchen automation walkthrough](README.md#try-a-kitchen-automation) and [integrated test results](#7-test-inventory).
 
 ### Task B verification history
 

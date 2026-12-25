@@ -81,4 +81,4 @@ Live Home Assistant deployment remains untested.
 
 ## Project documentation
 
-[Project specification](PROJECT_SPEC.md) · [Task C status](docs/task-c-status.md) · [Five-minute demo](docs/demo-script.md) · [Presentation](docs/DOMUS-Studio.pptx)
+[Project specification](PROJECT_SPEC.md) · [Team responsibilities](PROJECT_SPEC.md#team-responsibilities-and-integration)
