@@ -13,6 +13,17 @@ def display_name(name):
     return shared.display_name(name) if shared else name.replace("_", " ").capitalize()
 
 
+def friendly(text, rooms):
+    """Engine text for people: living_room.fan -> Living Room Fan."""
+    for room, items in rooms.items():
+        for name in items:
+            label = f"{display_name(room)} {display_name(name)}"
+            text = re.sub(rf"\b{room}[. ]{name}\b", label, text)
+        if "_" in room:
+            text = re.sub(rf"\b{room}\b", display_name(room), text)
+    return text
+
+
 def identifier(text):
     if shared:
         name = shared.canonical_name(text)

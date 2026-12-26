@@ -1,11 +1,13 @@
 import streamlit as st
 
+from ui.language import friendly
 
-def feedback(reply):
+
+def feedback(reply, rooms):
     if reply["ok"]:
-        st.write(reply["message"])
+        st.write(friendly(reply["message"], rooms))
         for event in reply.get("triggered", []):
-            st.success(f'{event["target"]} is now {event["value"]}.')
+            st.success(f'{friendly(event["target"], rooms)} is now {event["value"]}.')
     elif reply.get("stage") == "syntax":
         st.warning(reply["message"] if reply.get("debug") is not None else
                    "I couldn't read this command. Check the names and units or use a suggested command.")
@@ -26,28 +28,28 @@ def suggestions(reply, key):
         return
     choices = list(dict.fromkeys(c for c in commands if isinstance(c, str) and c.strip()))
     if choices:
-        st.pills("Suggested commands", choices, key=key,
+        st.pills("Try instead", choices, key=key,
                  on_change=queue_suggestion, args=(key,))
 
 
 def chat(studio, send):
     with st.container(horizontal=True):
-        for title, query in [("Show devices", "show devices"), ("Show rules", "show rules"),
-                             ("House overview", "show symbol table")]:
+        for title, query in [("All devices", "show devices"), ("My routines", "show rules"),
+                             ("Device summary", "show symbol table")]:
             if st.button(title):
                 send(query)
-    with st.expander("Example commands"):
+    with st.expander("Things you can ask"):
         for example in ("define sensor temp in kitchen as 20C", "add fan, alarm in kitchen",
                         "if kitchen temp > 80F turn on kitchen fan", "make kitchen temp 30C",
                         "what is kitchen temp in fahrenheit?", "check kitchen", "turn off kitchen fan"):
             st.code(example, language=None)
-    for index, (raw, reply, _) in enumerate(studio.log):
+    for index, (raw, reply, _) in enumerate(studio.chat_log):
         with st.chat_message("user"):
             st.text(raw)
         with st.chat_message("assistant"):
-            feedback(reply)
+            feedback(reply, studio.env.rooms)
             suggestions(reply, f"chat:{index}")
-    if prompt := st.chat_input("Ask about a room or control a device"):
+    if prompt := st.chat_input("Try 'turn on living room fan' or 'check kitchen'..."): 
         send(prompt)
 
 

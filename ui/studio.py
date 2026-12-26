@@ -9,11 +9,12 @@ from dataclasses import dataclass, field
 
 from controller.getResponseForUser import run_command
 from module.ASTUtils import DeleteRuleOp
-from module.utilFunction import DomusError, Environment, Err, HomeState, Ok, snapshot, step
+from module.utilFunction import (DomusError, Environment, Err, HomeState, Ok, extract_refs,
+                                 snapshot, step)
 from ui.language import canonical
 
 
-# Streamlit shares one Environment across sessions in this process.
+# Guards an Environment that several sessions may share (DOMUS_PERSIST=1).
 _lock = RLock()
 
 
@@ -23,6 +24,15 @@ def synchronized(method):
         with _lock:
             return method(*args, **kwargs)
     return call
+
+
+SAMPLE = (
+    'define sensor temp in "living room" as 20C',
+    'define actuator fan in "living room" as off',
+    "define sensor temp in kitchen as 22C",
+    "define actuator light in kitchen as off",
+    'when "living room" temp > 80F then set "living room" fan to on',
+)
 
 
 def fields(state):
@@ -69,7 +79,29 @@ def inspect_command(command, env):
 class Studio:
     env: Environment
     history: list = field(default_factory=list)   # this session's undo points: (before, after)
-    log: list = field(default_factory=list)
+    log: list = field(default_factory=list)       # trace of every action (Inspector)
+    chat_log: list = field(default_factory=list)  # only what was sent from Chat
+
+    @synchronized
+    def load_sample(self):
+        history = self.env.history
+        if history.current.rooms:
+            return {"ok": False, "stage": "semantic", "message": "The home already has rooms."}
+        for command in SAMPLE:
+            history, reply = run_command(history, command)
+            if not reply["ok"]:
+                return reply
+        reply = {"ok": True, "message": "Sample home loaded.", "debug": {"commands": list(SAMPLE)}}
+        return self._finish("Load sample home", "", history.current, reply)
+
+    @synchronized
+    def latched(self, command, room, device):
+        """Rules on this sensor that are true now and stay true, so they don't fire again."""
+        history, _ = run_command(self.env.history, command)
+        return [rule.text for (rule, before), (_, after)
+                in zip(self.env.state.rules, history.current.rules)
+                if before and after
+                and any((r.room, r.device) == (room, device) for r in extract_refs(rule.cond))]
 
     @synchronized
     def preview(self, command):
@@ -78,10 +110,13 @@ class Studio:
         return reply, snapshot(history.current)
 
     @synchronized
-    def run(self, raw):
+    def run(self, raw, chat=False):
         command = canonical(raw, self.env.rooms)
         history, reply = run_command(self.env.history, command)
-        return self._finish(raw, command, history.current, reply)
+        reply = self._finish(raw, command, history.current, reply)
+        if chat:
+            self.chat_log.append(self.log[-1])
+        return reply
 
     @synchronized
     def remove_rule(self, index, expected):
@@ -144,4 +179,5 @@ class Studio:
     def reset(self):
         self._save(HomeState())
         self.log.clear()
+        self.chat_log.clear()
         self.history.clear()

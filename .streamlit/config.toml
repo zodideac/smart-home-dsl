@@ -10,3 +10,6 @@ baseRadius = "medium"
 [theme.sidebar]
 backgroundColor = "#F0F6F4"
 secondaryBackgroundColor = "#DBEAE5"
+
+[client]
+toolbarMode = "minimal"

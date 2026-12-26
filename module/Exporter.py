@@ -25,7 +25,7 @@ def automation(state, index, rule):
         case RuleOp(cond=BinExpr(op, DeviceRef(room, device), UnitLit() as limit),
                     expr=BoolLit(on)) if (op in THRESHOLD_KEYS
                                           and state.rooms[room][device].kind == "sensor"):
-            trigger = {"platform": "numeric_state", THRESHOLD_KEYS[op]: limit.normalized,
+            trigger = {"platform": "numeric_state", THRESHOLD_KEYS[op]: round(limit.normalized, 2),
                        "entity_id": "sensor.%s_%s" % (room, device)}
             action = {"service": "switch.turn_on" if on else "switch.turn_off",
                       "target": {"entity_id": "switch.%s_%s" % (rule.room, rule.device)}}
@@ -40,7 +40,9 @@ def home_assistant_automations(state):
     """Ok([automation, ...]) or the Err of the first rule that can't be exported."""
     results = [automation(state, i, rule) for i, (rule, _) in enumerate(state.rules, 1)]
     failed = next((r for r in results if isinstance(r, Err)), None)
-    return failed or Ok(list(map(lambda r: r.value, results)))
+    if failed is not None:
+        return failed
+    return Ok([r.value for r in results if isinstance(r, Ok)])
 
 
 def export_home_assistant_yaml(state):

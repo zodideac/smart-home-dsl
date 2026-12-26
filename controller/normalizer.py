@@ -323,7 +323,7 @@ def resolve_target(words, vocab, exact_only=False):
                 fixes.append((near[0], dm[0]))
         if fixes and shown is None:
             shown = (room, near[0])
-    if fixes:
+    if fixes and shown is not None:
         return None, TargetError(
             "unknown_room", 'I don\'t see a room called "%s". Did you mean "%s"?' % (
                 _spaced(shown[0]), _spaced(shown[1])), tuple(fixes),
@@ -361,6 +361,7 @@ class _Ctx:
         target, err = resolve_target(self.full[lo:hi], self.vocab)
         if err is not None:
             raise _Stop(self.coaching(err, lo, hi))
+        assert target is not None
         return target
 
     def prefix_target(self, lo, hi):
@@ -565,6 +566,7 @@ def _query(ctx):
                     (" ".join(t[:lo] + [_spaced(near[0])] + t[hi:]),),
                     "Room '%s' is not declared." % whole))
         raise _Stop(ctx.coaching(err, lo, hi))
+    assert target is not None
     room, dev = target
     text = "what is %s %s" % (to_dsl_name(room), to_dsl_name(dev))
     return text + (" in %s" % unit if unit else "")

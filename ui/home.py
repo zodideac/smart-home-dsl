@@ -1,6 +1,6 @@
 import streamlit as st
 
-from ui.language import display_name, identifier
+from ui.language import display_name, friendly, identifier
 
 
 def dashboard(studio, send):
@@ -13,34 +13,38 @@ def dashboard(studio, send):
                             ("Rules", len(snapshot["rules"]))]:
             st.metric(name, count, border=True, width="stretch")
     if not rooms:
-        st.subheader("Create your first room")
-        st.write("Start with a temperature sensor. Add a fan next to try an automation.")
+        st.subheader("Welcome! Set up your first room")
+        st.write("Load the sample home, or add your own temperature sensor below.")
+        if st.button("Load sample home", type="primary"):
+            st.session_state.notice = studio.load_sample()
+            st.rerun()
     if rooms:
-        st.subheader("Your rooms")
+        st.subheader("All Rooms")
     for room, items in rooms.items():
         with st.container(border=True):
             st.markdown(f"#### :material/home: {display_name(room)}")
-            for name, d in items.items():
-                with st.container(horizontal=True, vertical_alignment="center"):
-                    st.markdown(f"**{display_name(name)}**", width="stretch")
-                    st.caption(d["kind"].capitalize())
-                    if d["type"] == "Bool":
-                        st.badge(d["value"].upper(), color="green" if d["value"] == "on" else "gray")
-                    else:
-                        value = d["value"]
-                        if d["type"] == "Temp":
-                            value = value[:-1] + " °C"
-                        st.write(f"**{value}**")
-                    if d["kind"] == "actuator" and d["type"] == "Bool":
-                        target = "off" if d["value"] == "on" else "on"
-                        if st.button(f"Turn {target}", key=f"power:{room}:{name}"):
-                            send(f"set {identifier(room)} {identifier(name)} to {target}")
-    with st.expander("Add device", expanded=not rooms):
+            with st.container(horizontal=True):
+                for name, d in items.items():
+                    with st.container(border=True, width=140):
+                        st.markdown(f"**{display_name(name)}**")
+                        st.caption(d["kind"].capitalize())
+                        if d["type"] == "Bool":
+                            st.badge(d["value"].upper(), color="green" if d["value"] == "on" else "gray")
+                        else:
+                            value = d["value"]
+                            if d["type"] == "Temp":
+                                value = value[:-1] + " °C"
+                            st.write(f"**{value}**")
+                        if d["kind"] == "actuator" and d["type"] == "Bool":
+                            target = "off" if d["value"] == "on" else "on"
+                            if st.button(f"Turn {target}", key=f"power:{room}:{name}", width="stretch"):
+                                send(f"set {identifier(room)} {identifier(name)} to {target}")
+    with st.expander("+ Add room or device", expanded=not rooms):
         create_device(rooms, send)
     if studio.log:
-        st.subheader("Recent activity")
+        st.subheader("Recent updates")
         for raw, reply, _ in reversed(studio.log[-4:]):
-            st.caption(reply["message"] if reply["ok"] else "Command rejected. See Chat for details.")
+            st.caption(friendly(reply["message"], studio.env.rooms) if reply["ok"] else "Command rejected. See Chat for details.")
 
 
 def create_device(rooms, send):

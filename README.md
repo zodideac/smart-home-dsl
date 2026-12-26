@@ -14,15 +14,15 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m streamlit run main.py --server.address localhost
 ```
 
-Open the local URL printed by Streamlit and stop the server with **Ctrl+C**. Committed state is saved to `domus_state.json` in the repository root. Use **Reset home** in the sidebar to clear rooms, devices, and rules.
+Open the local URL printed by Streamlit and stop the server with **Ctrl+C**. Each browser session has its own in-memory home. Set `DOMUS_PERSIST=1` to share one home saved in `domus_state.json`. Use **Reset** at the top to clear rooms, devices, and rules.
 
 ## Workflow walkthrough
 
 1. **Dashboard:** Create a room (like `Living Room`) by adding a `Temperature` sensor at `20 C`, then add actuators (`Fan`, `Alarm`) starting `off`. Toggle boolean devices directly from room cards.
 2. **Automation:** Pick a sensor, comparison (`>`, `<`, `>=`, `<=`, `==`, `!=`), threshold, and actuator target to save a rule. Rules fire when a simulated sensor crosses from false to true.
-3. **What-If:** Move the slider to `30 C` to preview triggered rules alongside the saved home without modifying `domus_state.json`. Click **Apply reading** when you want to save.
+3. **What-If:** Move the slider to `30 C` to preview triggered rules alongside the saved home without changing your home. Click **Apply reading** when you want to save.
 4. **Chat:** Control devices or query the home using casual phrases or canonical commands, with clickable suggestion chips when an error occurs.
-5. **Undo and Inspector Mode:** Click **Undo** in the sidebar to restore the previous committed state and rule latch. Toggle **Inspector Mode** to view `canonical_dsl`, AST dump, room bindings, state diffs, and coaching metadata.
+5. **Undo and Inspector Mode:** Click **Undo** at the top to restore the previous committed state and rule latch. Toggle **Inspector Mode** to view `canonical_dsl`, AST dump, room bindings, state diffs, and coaching metadata.
 6. **Export:** Preview and download Home Assistant `automations.yaml` or JSON drafts (with Fahrenheit and minutes converted to Celsius and seconds).
 
 [Rule builder](docs/automation.png) · [What-If](docs/preview.png) · [Chat](docs/chat.png) · [Export](docs/export.png)
@@ -78,8 +78,8 @@ smart-home-dsl/
 
 ## Notes and limits
 
-- Undo history is stored per browser session (up to 30 actions) and resets on page reload; committed room state and rules persist in `domus_state.json`.
-- A single shared `domus_state.json` is used across browser tabs; editing in another tab clears stale Undo history in the current tab.
+- Undo history is stored per browser session (up to 30 actions) and resets on page reload; the home also resets unless `DOMUS_PERSIST=1`.
+- With `DOMUS_PERSIST=1`, one shared `domus_state.json` is used across browser tabs; editing in another tab clears stale Undo history in the current tab.
 - Confirmed rule deletion is available in the **Automation** view (`DeleteRuleOp`) and is not exposed as a chat command.
 
 [Project specification](PROJECT_SPEC.md)

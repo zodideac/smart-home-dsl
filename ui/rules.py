@@ -1,6 +1,6 @@
 import streamlit as st
 
-from ui.language import display_name, identifier
+from ui.language import display_name, friendly, identifier
 
 
 def options(rooms, kind, dtype=None):
@@ -51,7 +51,7 @@ def automation(studio, send):
         st.caption("No rules yet.")
     for i, rule in enumerate(snapshot["rules"], 1):
         with st.container(border=True):
-            st.write(f"{i}. {rule}")
+            st.write(f"{i}. {friendly(rule, rooms)}")
             if st.checkbox("Confirm removal", key=f"confirm:{i}:{rule}"):
                 if st.button("Delete rule", key=f"delete:{i}:{rule}"):
                     st.session_state.notice = studio.remove_rule(i, rule)
@@ -83,11 +83,14 @@ def simulation(studio, send):
     st.subheader("What would change?")
     st.caption("The saved home stays unchanged until you apply the reading.")
     for event in reply["triggered"]:
-        st.success(f'{event["target"]} would switch to {event["value"]}.')
+        st.success(f'{friendly(event["target"], trial["rooms"])} would switch to {event["value"]}.')
     if not reply["triggered"]:
         st.write("No rules would fire.")
+    for rule in studio.latched(command, *source.split()):
+        st.info(f"Already active: {friendly(rule, trial['rooms'])}. "
+                "It fires again only after its condition has been false.")
     saved = studio.env.snapshot()["rooms"]
     st.table([{"Device": display(f"{r} {n}"), "Saved": saved[r][n]["value"], "Preview": d["value"]}
               for r, items in trial["rooms"].items() for n, d in items.items()])
-    if st.button("Apply reading", type="primary"):
+    if st.button("Apply to Home", type="primary"):
         send(command)

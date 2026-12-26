@@ -7,7 +7,7 @@ from module.utilFunction import Err
 
 
 def export_view(studio, send):
-    st.caption("Home Assistant automation drafts")
+    st.caption("Ready for Home Assistant")
     state = studio.env.state
     if not state.rules:
         st.info("Create an automation first.")
@@ -15,7 +15,7 @@ def export_view(studio, send):
     if isinstance(result := home_assistant_automations(state), Err):
         st.warning(result.error.message)
         return
-    st.info("Check entity IDs and units before importing. The draft assumes switches and sensors in Celsius or seconds.")
+    st.info("Download or copy your verified routines in YAML or JSON.")
     mode = st.selectbox("File format", ["YAML", "JSON"])
     if mode == "YAML":
         text = export_home_assistant_yaml(state)

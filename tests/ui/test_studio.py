@@ -108,7 +108,7 @@ class StudioTests(unittest.TestCase):
     def test_export_round_trip_and_unsupported_rule(self):
         data = home_assistant_automations(self.home.env.state).value
         self.assertEqual(json.loads(json.dumps(data)), yaml.safe_load(yaml.safe_dump(data)))
-        self.assertAlmostEqual(data[0]["trigger"][0]["above"], 26.66666667)
+        self.assertAlmostEqual(data[0]["trigger"][0]["above"], 26.67, places=2)
         self.assertEqual(data[0]["action"][0]["target"]["entity_id"], "switch.living_room_fan")
         self.home.run("when living_room temp == 30C then set living_room fan to off")
         self.assertIsInstance(home_assistant_automations(self.home.env.state), Err)
@@ -116,12 +116,12 @@ class StudioTests(unittest.TestCase):
 
 class VisualTests(unittest.TestCase):
     def setUp(self):
-        self.env = Environment()
-        mock = patch.object(controller, "get_default_env", return_value=self.env)
-        mock.start()
-        self.addCleanup(mock.stop)
-        self.app = AppTest.from_file(str(Path(__file__).resolve().parents[2] / "main.py"),
-                                     default_timeout=40).run()
+        self.app = self.open()
+        self.env = self.app.session_state["studio"].env
+
+    def open(self):
+        main = str(Path(__file__).resolve().parents[2] / "main.py")
+        return AppTest.from_file(main, default_timeout=40).run()
 
     def click(self, title):
         next(b for b in self.app.button if b.label == title).click().run()
@@ -130,6 +130,32 @@ class VisualTests(unittest.TestCase):
     def page(self, name):
         self.app.radio[0].set_value(name).run()
         self.assertFalse(self.app.exception)
+
+    def box(self, label):
+        return next(c for c in self.app.checkbox if c.label == label)
+
+    def test_sessions_are_isolated(self):
+        self.click("Load sample home")
+        other = self.open().session_state["studio"]
+        self.assertTrue(self.env.rooms)
+        self.assertFalse(other.env.rooms)
+
+    def test_sample_home_names_latch_and_chat_log(self):
+        self.click("Load sample home")
+        studio = self.app.session_state["studio"]
+        self.assertEqual(set(self.env.rooms), {"living_room", "kitchen"})
+        self.assertEqual(len(self.env.rules), 1)
+        self.page("What-If")
+        self.app.slider[0].set_value(30.).run()
+        self.click("Apply to Home")
+        self.assertTrue(any("Living Room Fan" in s.value for s in self.app.success))
+        self.app.slider[0].set_value(31.).run()
+        self.assertTrue(any("Already active" in i.value for i in self.app.info))
+        self.assertFalse(studio.chat_log)
+        self.assertTrue(studio.log)
+        self.page("Chat")
+        self.assertEqual(len(self.app.chat_message), 0)
+        self.assertEqual(len(self.app.sidebar.children), 0)
 
     def build(self):
         app = self.app
@@ -147,7 +173,7 @@ class VisualTests(unittest.TestCase):
         self.assertTrue(self.app.warning)
         self.assertFalse(self.env.rooms)
         self.page("Chat")
-        self.click("Show devices")
+        self.click("All devices")
         self.app.run()
         self.assertEqual(len(self.app.chat_message), 2)
 
@@ -170,7 +196,7 @@ class VisualTests(unittest.TestCase):
         self.page("What-If")
         app.slider[0].set_value(30.).run()
         self.assertFalse(self.env.lookup("living_room", name).value)
-        self.click("Apply reading")
+        self.click("Apply to Home")
         self.assertTrue(self.env.lookup("living_room", name).value)
 
     def test_visual_flow(self):
@@ -178,7 +204,7 @@ class VisualTests(unittest.TestCase):
         self.page("What-If")
         self.app.slider[0].set_value(30.).run()
         self.assertFalse(self.env.lookup("kitchen", "fan").value)
-        self.click("Apply reading")
+        self.click("Apply to Home")
         self.assertTrue(self.env.lookup("kitchen", "fan").value)
         self.app.toggle[0].set_value(True).run()
         self.assertTrue(self.app.json)
@@ -191,13 +217,13 @@ class VisualTests(unittest.TestCase):
 
     def test_cancel_delete_and_reset(self):
         self.build()
-        self.app.checkbox[0].check().run()
-        self.app.checkbox[0].uncheck().run()
+        self.box("Confirm removal").check().run()
+        self.box("Confirm removal").uncheck().run()
         self.assertEqual(len(self.env.rules), 1)
-        self.app.checkbox[0].check().run()
+        self.box("Confirm removal").check().run()
         self.click("Delete rule")
         self.assertFalse(self.env.rules)
-        self.app.sidebar.checkbox[0].check().run()
+        self.box("I understand").check().run()
         self.click("Reset everything")
         self.assertFalse(self.env.rooms)
         self.assertFalse(self.app.session_state["studio"].log)
