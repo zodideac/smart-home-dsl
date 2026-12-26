@@ -425,6 +425,9 @@ def preview_what_if(state, room, sensor, value):
     return step(state, MutateOp("simulate", room, sensor, value)).then(
         lambda result: Ok((result[0], result[1]["triggered"])))
 
+def _label_key(room, device):
+    """Word tuple matching how the UI reads `room device` (living_room.fan == living.room_fan)."""
+    return tuple(part for part in f"{room}_{device}".split("_") if part)
 
 def _declare(state, op):
     def no_duplicates(dtype):
@@ -435,7 +438,23 @@ def _declare(state, op):
             return Err(ScopeError("Device '%s' is already declared in room '%s'." % (clash, op.room),
                                   reason="duplicate", room=op.room, device=clash))
         return Ok(dtype)
-
+    def no_label_collisions(dtype):
+        existing = {
+            _label_key(room, dev): (room, dev)
+            for room, devices in state.rooms.items()
+            if room != op.room
+            for dev in devices
+        }
+        for name in op.names:
+            hit = existing.get(_label_key(op.room, name))
+            if hit is not None:
+                other_room, other_dev = hit
+                return Err(ScopeError(
+                    "Device '%s' in room '%s' collides with '%s.%s'." % (
+                        name, op.room, other_room, other_dev),
+                    reason="label_collision", room=op.room, device=name,
+                    existing_room=other_room, existing_device=other_dev))
+        return Ok(dtype)
     def add(dtype):
         # One Device shared by every name is safe: it can never change.
         device = Device(op.kind, dtype, eval_expr(state, op.expr))
@@ -444,7 +463,7 @@ def _declare(state, op):
                    {"declared": names, "message": "Declared %s %s (%s)." % (
                        op.kind, ", ".join(names), TYPE_NAMES[dtype])}))
 
-    return check_expr(state, op.expr).then(no_duplicates).then(add)
+    return check_expr(state, op.expr).then(no_duplicates).then(no_label_collisions).then(add)
 
 
 def _manual_conflict(state, op, dev, requested):

@@ -18,11 +18,11 @@ Open the local URL printed by Streamlit and stop the server with **Ctrl+C**. Eac
 
 ## Workflow walkthrough
 
-1. **My Home:** Click **Load sample home** on an empty screen, or create a room (like `Living Room`) with a `Temperature` sensor at `20 C` and actuators (`Fan`, `Alarm`) starting `off`. Toggle switch devices directly from room cards.
-2. **Automations:** Pick a sensor, comparison (`>`, `<`, `>=`, `<=`, `==`, `!=`), threshold, and actuator target to save a rule. Rules fire when a simulated sensor crosses from false to true.
-3. **Simulator:** Move the slider to `30 C` to preview triggered rules alongside your saved home without changing it. Click **Apply to Home** when you want to commit.
+1. **My Home:** Click **Load sample home** on an empty screen, or create a room (like `Living Room`) with a `Temperature` sensor at `20 C` and actuators (`Fan`, `Alarm`) starting `off`. Toggle switch devices directly from room cards, or use **Remove a room or device** (this also removes the rules that use it).
+2. **Automations:** Pick a sensor, comparison (`>`, `<`, `>=`, `<=`, `==`, `!=`), threshold, and actuator target to save a rule. A rule fires when its condition changes from false to true, after a sensor reading or a manual switch. Saving a rule that overlaps an opposite rule on the same device shows a warning.
+3. **Simulator:** Move the slider (16°C to 30°C) to `30 C` to preview triggered rules alongside your saved home without changing it. Click **Apply to Home** when you want to commit.
 4. **Assistant:** Control devices or query the home using casual phrases or canonical commands, with plain coaching and clickable **Try instead** pills on errors (including wrong unit queries and wrong rule actions).
-5. **Undo and Developer View:** Click **Undo** at the top to restore the previous committed state and rule latch. Toggle **Developer View** to inspect `canonical_dsl`, AST dump, room bindings, state diffs, and coaching metadata.
+5. **Undo and Developer View:** Click **Undo** at the top to restore the previous committed state and rule latch. Undo still works after a page refresh. Toggle **Developer View** to inspect `canonical_dsl`, AST dump, room bindings, state diffs, and coaching metadata.
 6. **Export Config:** Preview and download Home Assistant `automations.yaml` or JSON drafts (with Fahrenheit and minutes converted to Celsius and seconds).
 
 [Rule builder](resources/images/automation.png) · [Simulator](resources/images/preview.png) · [Assistant](resources/images/chat.png) · [Export Config](resources/images/export.png)
@@ -43,6 +43,8 @@ Input is case insensitive. Canonical syntax is always tried first, and casual En
 - **Units:** `C`, `F` (temperature) and `s`, `m` (time). Subtracting values requires spaces around `-` (`30C - 5C`).
 - **Temperature limits.** My Home, Automations, Simulator and Assistant accept −30°C through 60°C (−22°F through 140°F), including both endpoints. The limit also applies to arithmetic and rule actions. A rejected command leaves the home unchanged.
 - **Automation priority.** My Home and Assistant reject manual commands that disagree with any currently active rule for that device. For example, if a rule requires the kitchen fan to be off at or below 30°C, `turn on the fan` is blocked at 20°C. Use `show rules` to review the automations. If two active rules disagree, resolve the conflict in Automations before controlling the device manually.
+- **Input limits.** A command may be up to 300 characters and an expression up to 25 nodes.
+- **Home limits.** 15 rooms, 20 devices per room and 30 rules. Each browser session may run 25 commands per 10 seconds, and at most 200 visitor session files are kept (oldest removed first, unused ones after 24 hours at startup).
 - **Export scope:** Home Assistant export supports strict numeric sensor threshold rules (`>` or `<`) with constant `on` or `off` switch actions, and withholds the file if any saved rule cannot be represented.
 
 ## Tests
@@ -54,8 +56,8 @@ Input is case insensitive. Canonical syntax is always tried first, and casual En
 
 The generated parser causes one expected skip (`MissingAntlrTests`), which verifies how the controller handles missing parser files.
 
-- `run.py test` covers **300 tests** across the pipeline (182), semantics (103) and facades (15). With the generated parser present, 299 passed and the missing-parser check passed separately in an isolated copy.
-- `tests/ui` covers **29 tests** across `My Home`, `Automations`, `Simulator`, `Assistant`, `Export Config`, `Developer View`, automation priority, temperature limits and `?s=` session isolation across refreshes.
+- `run.py test` covers **305 tests** across the pipeline (183), semantics (107) and facades (15). With the generated parser present, 304 passed and the missing-parser check passed separately in an isolated copy.
+- `tests/ui` covers **32 tests** across `My Home`, `Automations`, `Simulator`, `Assistant`, `Export Config`, `Developer View`, automation priority, temperature limits and `?s=` session isolation across refreshes.
 - After editing `parserAnalyzer/Domus.g4`, run `python parserAnalyzer/run.py gen` (requires Java) before running tests.
 
 ## Project structure
@@ -82,8 +84,9 @@ smart-home-dsl/
 ## Notes and limits
 
 - When opening an older home, Studio warns about readings adjusted to the nearest limit and skips rules with out-of-range constants. The first save backs up the original file as `<filename>.*.bak` in the same directory. Recreate skipped rules with valid temperatures.
-- Undo history is stored per browser session (up to 30 actions) and resets on page reload, while committed rooms, devices, and rules persist via `?s=<id>` (or `domus_state.json` when `DOMUS_PERSIST=1`).
+- Undo keeps up to 30 actions per visitor and survives a refresh, but not a server restart. Committed rooms, devices, and rules persist via `?s=<id>` (or `domus_state.json` when `DOMUS_PERSIST=1`).
 - With `DOMUS_PERSIST=1`, one shared `domus_state.json` is used across browser tabs, and editing in another tab clears stale Undo history in the current tab.
+- The `?s=<id>` link is not access control: anyone who has it can view and change that home. Share only the address without `?s=`. The rate limit is per browser session and does not replace hosting-level DDoS protection.
 - Confirmed rule deletion is available in **Automations** (`DeleteRuleOp`) and is not exposed as an Assistant chat command.
 
 [Project specification](PROJECT_SPEC.md)

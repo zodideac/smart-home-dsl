@@ -206,9 +206,14 @@ def _scope(err, op, vocab):
         spaced = "%s %s" % (_spaced(room), _spaced(device))
         hint = ("make %s %s" % (spaced, _sample(vocab, room, device))
                 if info and info.kind == "sensor" else "turn on %s" % spaced)
-        return Coaching("scope", "%s already exists in %s." % (display_name(device), display_name(room)),
-                        (hint,))
+        return Coaching("scope", "%s already exists in %s." % (display_name(device), display_name(room)), (hint,))
+
+    if reason == "label_collision":
+        label = _both(f["existing_room"], f["existing_device"])
+        return Coaching("scope", "That would also be read as %s. Please choose another name." % label)
+    
     return Coaching("scope", "Sorry, that didn't work: %s" % err.message)
+
 
 
 def _mutability(err, op, vocab):

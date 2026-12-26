@@ -886,6 +886,7 @@ class FieldDrivenCoachingTests(CoachCase):
             "unknown_room": MutateOp("set", "bedrom", "ac", fan),
             "unknown_device": MutateOp("set", "kitchen", "oven", fan),
             "duplicate": DeclareOp("actuator", ["fan"], "kitchen", fan),
+            "label_collision": DeclareOp("sensor", ["room_temp"], "living", UnitLit(20, "C")),
             "read_only": MutateOp("set", "kitchen", "temp", UnitLit(1, "C")),
             "not_sensor": MutateOp("simulate", "kitchen", "fan", fan),
             "mismatch": MutateOp("simulate", "kitchen", "temp", temp_plus_time),
@@ -1152,6 +1153,27 @@ class AbuseLimitTests(TaskBCase):
             self.assertEqual((reply["ok"], reply["debug"]["coaching"]), (False, "too_complex"), command)
         self.assertEqual(self.say("what is kitchen temp")["value"], "13C")
 
+class LabelCollisionEndToEndTests(TaskBCase):
+    def test_colliding_room_and_device_splits_are_rejected(self):
+        self.setup_living_room()
+        reply = self.say("Add room fan inside living")
+        self.assertEqual((reply["ok"], reply["stage"], reply["error_type"]),
+                         (False, "semantic", "Scope Error"))
+        self.assertEqual(reply["message"],
+                         "That would also be read as Living Room Fan. Please choose another name.")
+        self.assertNotIn("living", self.env.rooms)
+
+    def test_collision_rejects_in_reverse_order_and_is_atomic_for_lists(self):
+        self.assertTrue(self.say("Add room fan inside living")["ok"])
+        reply = self.say("Add fan, alarm in living room")
+        self.assertEqual((reply["ok"], reply["error_type"]), (False, "Scope Error"))
+        self.assertEqual(reply["message"],
+                         "That would also be read as Living Room Fan. Please choose another name.")
+        self.assertNotIn("living_room", self.env.rooms)
+
+    def test_different_combined_names_are_still_allowed(self):
+        self.setup_living_room()
+        self.assertTrue(self.say("define actuator room in living as off")["ok"])
 
 class UnreadableValueTests(TaskBCase):
     def test_a_bad_value_is_not_reported_as_a_missing_room(self):
