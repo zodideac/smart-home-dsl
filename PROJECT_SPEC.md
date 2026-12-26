@@ -80,19 +80,21 @@ smart-home-dsl/
 
 ---
 
-## 5. Team Split & Verified Status *(as of 2026-12-24)*
+## 5. Team Split & Verified Status *(as of 2026-12-26)*
 
 | Member | Scope | Files Owned | Status |
 |---|---|---|---|
-| **Nguyễn Hưng (Task B)** | Grammar (`QUOTED_ID`, contextual names), AST visitor, casual normalizer, coaching, `run_command` / `debug` contract | `Domus.g4`, `ASTGeneration.py`, `normalizer.py`, `getResponseForUser.py`, `test_pipeline.py` | **Verified:** `run.py gen` clean (0 ANTLR ambiguities); `170` pipeline tests (`169` OK, `1` pre-gen skip) |
+| **Nguyễn Hưng (Task B)** | Grammar (`QUOTED_ID`, contextual names), AST visitor, casual normalizer, coaching, `run_command` / `debug` contract | `Domus.g4`, `ASTGeneration.py`, `normalizer.py`, `getResponseForUser.py`, `test_pipeline.py` | **Verified:** `run.py gen` clean (0 ANTLR ambiguities); `176` pipeline tests (`175` OK, `1` pre-gen skip) |
 | **Nguyễn Dương Đức Thịnh (Task A)** | Frozen AST, immutable `HomeState` & `History`, `Ok`/`Err`, `match`/`case` recursion, rule closures, `Exporter.py` | `ASTUtils.py`, `utilFunction.py`, `Database.py`, `Exporter.py`, `test_semantics.py`, `test_facades.py` | **Verified:** `98` semantic/FP tests + `15` facade/What-If/YAML tests OK |
 | **Nguyễn Phúc An (Task C)** | Streamlit Studio UI, visual builders, What-If slider, Inspector, YAML tab, demo & slides | `main.py`, `ui/*`, `tests/ui/*`, `docs/*`, `README.md` | **Verified:** `17` Streamlit UI tests OK (`tests/ui`); desktop walkthrough & screenshots in `docs/` |
+
+**2026-12-26, Compat #3:** `getResponseForUser.py` now picks engine-error coaching from `err.fields` instead of parsing message text. Wrong-unit queries and wrong-type rule actions now get plain-language messages. Both test suites passed; `run.py gen` was not rerun (grammar unchanged).
 
 ### How to Run & Test
 ```powershell
 pip install -r requirements.txt
 python parserAnalyzer/run.py gen       # regenerate ANTLR files (requires Java)
-python parserAnalyzer/run.py test      # 283 tests (282 passed, 1 pre-gen skipped on 2026-12-24)
-python -m unittest discover -s tests/ui -v   # 17 UI tests passed on 2026-12-24
+python parserAnalyzer/run.py test      # 289 tests (288 passed, 1 pre-gen skipped on 2026-12-26)
+python -m unittest discover -s tests/ui -v   # 17 UI tests passed on 2026-12-26
 python -m streamlit run main.py        # launch DOMUS Studio
 ```

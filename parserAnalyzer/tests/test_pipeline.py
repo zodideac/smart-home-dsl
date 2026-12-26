@@ -820,6 +820,72 @@ class InspectorSchemaTests(unittest.TestCase):
         self.assertEqual(reply["detail"], "Room 'bedrom' is not declared.")
 
 
+# ------------------------------------------- coaching reads err.fields, not text (pure)
+class FieldDrivenCoachingTests(CoachCase):
+    def rejected_ops(self):
+        """One engine rejection for every reason the coach handles."""
+        temp, fan = DeviceRef("kitchen", "temp"), BoolLit(True)
+        temp_plus_time = BinExpr("+", UnitLit(20, "C"), UnitLit(5, "M"))
+        return {
+            "unknown_room": MutateOp("set", "bedrom", "ac", fan),
+            "unknown_device": MutateOp("set", "kitchen", "oven", fan),
+            "duplicate": DeclareOp("actuator", ["fan"], "kitchen", fan),
+            "read_only": MutateOp("set", "kitchen", "temp", UnitLit(1, "C")),
+            "not_sensor": MutateOp("simulate", "kitchen", "fan", fan),
+            "mismatch": MutateOp("simulate", "kitchen", "temp", temp_plus_time),
+            "bool_math": MutateOp("set", "kitchen", "fan", BinExpr("+", fan, fan)),
+            "wrong_value": MutateOp("simulate", "kitchen", "temp", fan),
+            "not_boolean": RuleOp(temp, "kitchen", "fan", fan),
+            "unit": QueryOp("kitchen", "fan", "fahrenheit"),
+        }
+
+    def test_rewording_an_engine_message_does_not_change_the_coaching(self):
+        for reason, op in self.rejected_ops().items():
+            with self.subTest(reason):
+                err = failure(self.env, op)
+                self.assertEqual(err.fields["reason"], reason)
+                expected = friendly_error(err, op, self.vocab)
+                self.assertNotIn(err.message, expected.message)          # not a fallback
+                err.message = "reworded"
+                self.assertEqual(friendly_error(err, op, self.vocab), expected)
+
+    def test_errors_without_fields_fall_back_to_their_message(self):
+        ops = self.rejected_ops()
+        for reason, prefix in (("unknown_room", "Sorry, that didn't work: "),
+                               ("mismatch", "That doesn't add up: ")):
+            with self.subTest(reason):
+                err = failure(self.env, ops[reason])
+                err.fields = {}
+                c = friendly_error(err, ops[reason], self.vocab)
+                self.assertEqual((c.message, c.suggestions), (prefix + err.message, ()))
+
+    def test_mutability_without_fields_reads_the_op(self):
+        ops = self.rejected_ops()
+        rule = RuleOp(BoolLit(True), "kitchen", "temp", UnitLit(1, "C"))
+        for op in (ops["read_only"], ops["not_sensor"], rule):
+            with self.subTest(op=op):
+                err = failure(self.env, op)
+                expected = friendly_error(err, op, self.vocab)
+                err.fields = {}
+                self.assertEqual(friendly_error(err, op, self.vocab), expected)
+
+    def test_a_rule_that_sets_the_wrong_kind_of_value_is_explained(self):
+        # The old message regex never matched the engine's wording for rules.
+        op = RuleOp(BoolLit(True), "kitchen", "fan", UnitLit(20, "C"))
+        self.assertEqual(self.coach(op).message,
+                         "Kitchen Fan is an on/off device, so it expects on or off, not 20C.")
+
+    def test_wrong_unit_is_explained_for_every_value_type(self):
+        DeclareOp("sensor", ["timer"], "kitchen", UnitLit(10, "M")).action(self.env)
+        self.vocab = vocabulary_from_env(self.env)
+        for device, unit, expected in (
+                ("fan", "fahrenheit", "Kitchen Fan holds an on/off value, so it can't be shown in fahrenheit."),
+                ("temp", "minutes", "Kitchen Temp holds a temperature, so it can't be shown in minutes."),
+                ("timer", "celsius", "Kitchen Timer holds a time, so it can't be shown in celsius.")):
+            c = self.coach(QueryOp("kitchen", device, unit))
+            self.assertEqual((c.kind, c.message, c.suggestions), ("type", expected, ()))
+
+
 # --------------------------------------------------------------- end to end (ANTLR)
 # ====================================================== Names - Forms in the grammar
 @unittest.skipUnless(ANTLR_READY, NEED_ANTLR)
@@ -988,6 +1054,21 @@ class FriendlyRejectionTests(TaskBCase):
         self.assertEqual(reply["suggestions"][0], "add sensor temp in kitchen at 20C")
 
 
+
+
+class WrongUnitQueryEndToEndTests(TaskBCase):
+    def test_asking_for_an_on_off_device_in_fahrenheit(self):
+        self.setup_kitchen()
+        reply = self.say("what is kitchen fan in fahrenheit?")
+        self.assertEqual((reply["ok"], reply["stage"], reply["error_type"]),
+                         (False, "semantic", "Type Error"))
+        self.assertEqual(reply["message"],
+                         "Kitchen Fan holds an on/off value, so it can't be shown in fahrenheit.")
+        self.assertEqual(reply["suggestions"], [])
+        d = reply["debug"]
+        self.assertEqual((d["error_source"], d["coaching"]), ("engine", "type"))
+        self.assertEqual(d["technical_message"],
+                         "kitchen.fan holds Bool and cannot be shown in fahrenheit.")
 
 
 class IntentionalErrorsAreNotSwallowedTests(TaskBCase):

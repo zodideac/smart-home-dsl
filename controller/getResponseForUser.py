@@ -152,19 +152,11 @@ def reset_default_env():
 
 # ------------------------------------------------------ friendly error coaching
 # Engine errors -> plain language. Dispatch is by error CLASS NAME (ScopeError /
-# MutabilityError / DomusTypeError); structure comes from the failing `op` plus the
-# house `vocab`. Two type-error shapes still need text parsing because the engine
-# exposes no structured fields yet. TODO(Task A): add fields to the errors, then
-# delete the regexes below. The original text always survives in
+# MutabilityError / DomusTypeError), then by err.fields["reason"]. The message text
+# is never parsed; it is only echoed by the fallbacks and survives in
 # reply["debug"]["technical_message"].
 _NOUN = {"Temp": "temperature", "Time": "time", "Bool": "on/off value"}
 _VERB = {"+": "added together", "-": "subtracted"}          # everything else: compared
-
-_BINARY = re.compile(r"'(.+?)' cannot be applied to (\w+) \((.+?)\) and (\w+) \((.+?)\)\.")
-_BOOL_MATH = re.compile(r"'(.+?)' cannot be applied to Bool values")
-_WRONG_VALUE = re.compile(r"(\S+)\.(\S+) holds (\w+), but the (?:value given|rule sets it to) is (\w+)\.")
-_NOT_BOOLEAN = re.compile(r"A rule condition must be a comparison or Bool, not (\w+)\.")
-_DUPLICATE = re.compile(r"Device '(.+?)' is already declared in room '(.+?)'\.")
 
 
 def _spaced(name):
@@ -189,94 +181,80 @@ def _outcome(op):
     return "I didn't save that rule" if type(op).__name__ == "RuleOp" else "nothing was changed"
 
 
-def _refs(expr):
-    if expr is None:
-        return
-    if hasattr(expr, "left") and hasattr(expr, "right"):
-        yield from _refs(expr.left)
-        yield from _refs(expr.right)
-    elif hasattr(expr, "room") and hasattr(expr, "device"):
-        yield (expr.room, expr.device)
-
-
-def _targets(op):
-    """Every (room, device) the command mentions, in reading order."""
-    pairs = list(_refs(getattr(op, "cond", None)))
-    if not hasattr(op, "names") and getattr(op, "room", None) is not None:
-        pairs.append((op.room, getattr(op, "device", None)))
-    return pairs + list(_refs(getattr(op, "expr", None)))
-
-
 def _scope(err, op, vocab):
-    for room, device in _targets(op):
-        if not vocab.has_room(room):
-            if not vocab.rooms:
-                return Coaching("scope", "Your house has no rooms yet. Start with: "
-                                         "add sensor temp in kitchen at 20C",
-                                ("add sensor temp in kitchen at 20C",))
-            near = difflib.get_close_matches(room, vocab.rooms, n=1, cutoff=0.75)
-            if near:
-                return Coaching("scope", 'I don\'t see a room called "%s". Did you mean "%s"?' % (
-                    _spaced(room), _spaced(near[0])), ("check %s" % _spaced(near[0]),))
-            return Coaching("scope", 'I couldn\'t find a room called "%s". Want to create it?' % _spaced(room),
-                            ("add sensor temp in %s at 20C" % _spaced(room),))
-        if device is not None and not vocab.has(room, device):
-            near = difflib.get_close_matches(device, vocab.devices(room), n=1, cutoff=0.6)
-            tail = (' Did you mean "%s"?' % _spaced(near[0]) if near else
-                    " It has: %s." % ", ".join(_spaced(d) for d in vocab.devices(room)))
-            return Coaching("scope", 'I found %s, but nothing called "%s" in it.%s' % (
-                display_name(room), _spaced(device), tail), ("check %s" % _spaced(room),))
-    dup = _DUPLICATE.search(err.message)
-    if dup:
-        device, room = dup.groups()
+    f = getattr(err, "fields", {})
+    reason, room, device = f.get("reason"), f.get("room"), f.get("device")
+    if reason == "unknown_room":
+        if not vocab.rooms:
+            return Coaching("scope", "Your house has no rooms yet. Start with: "
+                                     "add sensor temp in kitchen at 20C",
+                            ("add sensor temp in kitchen at 20C",))
+        near = difflib.get_close_matches(room, vocab.rooms, n=1, cutoff=0.75)
+        if near:
+            return Coaching("scope", 'I don\'t see a room called "%s". Did you mean "%s"?' % (
+                _spaced(room), _spaced(near[0])), ("check %s" % _spaced(near[0]),))
+        return Coaching("scope", 'I couldn\'t find a room called "%s". Want to create it?' % _spaced(room),
+                        ("add sensor temp in %s at 20C" % _spaced(room),))
+    if reason == "unknown_device":
+        near = difflib.get_close_matches(device, vocab.devices(room), n=1, cutoff=0.6)
+        tail = (' Did you mean "%s"?' % _spaced(near[0]) if near else
+                " It has: %s." % ", ".join(_spaced(d) for d in vocab.devices(room)))
+        return Coaching("scope", 'I found %s, but nothing called "%s" in it.%s' % (
+            display_name(room), _spaced(device), tail), ("check %s" % _spaced(room),))
+    if reason == "duplicate":
         return Coaching("scope", "%s already exists in %s." % (display_name(device), display_name(room)),
                         ("turn on %s %s" % (_spaced(room), _spaced(device)),))
     return Coaching("scope", "Sorry, that didn't work: %s" % err.message)
 
 
 def _mutability(err, op, vocab):
-    kind = type(op).__name__
-    room, device = getattr(op, "room", None), getattr(op, "device", None)
+    f = getattr(err, "fields", {})
+    # The op attributes stand in for an error raised without fields.
+    room = f.get("room") or getattr(op, "room", None)
+    device = f.get("device") or getattr(op, "device", None)
+    verb = f.get("verb") or ("rule" if type(op).__name__ == "RuleOp" else getattr(op, "verb", ""))
+    reason = f.get("reason") or ("not_sensor" if verb == "simulate" else "read_only")
     if device is None:
         return Coaching("mutability", "Sorry, that didn't work: %s" % err.message)
     name, spaced = _both(room, device), "%s %s" % (_spaced(room), _spaced(device))
-    if kind == "RuleOp":
-        return Coaching("mutability", "Rules can only control devices like a fan or an alarm, "
-                                      "and %s is a sensor." % name)
-    if getattr(op, "verb", "") == "simulate":
+    if reason == "not_sensor":
         return Coaching("mutability", "%s is a device you control directly, so there's nothing to "
                                       "simulate. Try: turn on %s" % (name, spaced),
                         ("turn on %s" % spaced,))
+    if verb == "rule":
+        return Coaching("mutability", "Rules can only control devices like a fan or an alarm, "
+                                      "and %s is a sensor." % name)
     hint = "make %s %s" % (spaced, _sample(vocab, room, device))
     return Coaching("mutability", "%s is a read-only sensor, so it can't be set directly. Use the "
                                   "What-If slider, or try: %s" % (name, hint), (hint,))
 
 
 def _type(err, op, vocab):
-    msg = err.message
-    m = _BINARY.search(msg)
-    if m:
-        symbol, t1, a, t2, b = m.groups()
-        first = _NOUN[t1][0].upper() + _NOUN[t1][1:]
+    f = getattr(err, "fields", {})
+    reason = f.get("reason")
+    if reason == "mismatch":
+        noun = _NOUN[f["left_type"]]
         return Coaching("type", "%s (%s) and %s (%s) can't be %s, so %s." % (
-            first, _pretty(a), _NOUN[t2], _pretty(b), _VERB.get(symbol, "compared"), _outcome(op)))
-    m = _BOOL_MATH.search(msg)
-    if m:
+            noun[0].upper() + noun[1:], _pretty(f["left"]), _NOUN[f["right_type"]],
+            _pretty(f["right"]), _VERB.get(f["op"], "compared"), _outcome(op)))
+    if reason == "bool_math":
         return Coaching("type", "On/off values can't be %s, so %s." % (
-            _VERB.get(m.group(1), "compared"), _outcome(op)))
-    m = _WRONG_VALUE.search(msg)
-    if m:
-        room, device, held, _given = m.groups()
+            _VERB.get(f["op"], "compared"), _outcome(op)))
+    if reason == "wrong_value":
+        room, device, held = f["room"], f["device"], f["expected"]
         name, value = _both(room, device), _pretty(str(getattr(op, "expr", "")))
         if held == "Bool":
             return Coaching("type", "%s is an on/off device, so it expects on or off, not %s." % (name, value))
         return Coaching("type", "%s expects a %s (like %s), not %s." % (
             name, _NOUN[held], _sample(vocab, room, device), value))
-    m = _NOT_BOOLEAN.search(msg)
-    if m:
+    if reason == "not_boolean":
         return Coaching("type", 'A rule needs a yes/no condition, like "kitchen temp > 80F", '
-                                "not just a %s." % _NOUN.get(m.group(1), m.group(1).lower()))
-    return Coaching("type", "That doesn't add up: %s" % msg)
+                                "not just a %s." % _NOUN.get(f["got"], f["got"].lower()))
+    if reason == "unit":
+        held = f["expected"]
+        return Coaching("type", "%s holds %s %s, so it can't be shown in %s." % (
+            _both(f["room"], f["device"]), "an" if held == "Bool" else "a", _NOUN[held], f["unit"]))
+    return Coaching("type", "That doesn't add up: %s" % err.message)
 
 
 def friendly_error(err, op, vocab):
