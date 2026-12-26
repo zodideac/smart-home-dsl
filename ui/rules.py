@@ -78,11 +78,13 @@ def simulation(studio, send):
         current = float(sensor["value"][:-1])
         unit = sensor["value"][-1]
         if sensor["type"] == "Temp":
-            low, high = temperature_bounds(unit)
+            low, high = 16.0, 30.0       # comfortable room range for the slider
+            if not low <= current <= high:
+                st.caption(f"The saved reading is outside the slider's {low:g} to {high:g} °C range.")
         else:
             low, high = min(0., current), max(3600., current)
         new = st.slider(f"Preview reading ({unit})", low, high,
-                        current, step=0.1, key=f"preview:{source}:{current}")
+                        min(max(current, low), high), step=0.1, key=f"preview:{source}:{current}")
         value = f"{new:.2f}{unit}"
     command = f"simulate {reference(source)} to {value}"
     reply, trial = studio.preview(command)

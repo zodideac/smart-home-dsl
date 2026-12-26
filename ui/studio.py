@@ -10,10 +10,10 @@ from functools import wraps
 from dataclasses import dataclass, field
 
 from controller.getResponseForUser import MAX_INPUT_LEN, run_command
-from module.ASTUtils import DeleteRuleOp
+from module.ASTUtils import DeleteRuleOp, RemoveOp
 from module.utilFunction import (DomusError, Environment, Err, HomeState, Ok, extract_refs,
                                  snapshot, step)
-from ui.language import canonical
+from ui.language import canonical, display_name, friendly
 
 
 # Guards an Environment that several sessions may share (DOMUS_PERSIST=1).
@@ -98,7 +98,7 @@ def inspect_command(command, env):
 @dataclass
 class Studio:
     env: Environment
-    history: list = field(default_factory=list)   # this session's undo points: (before, after)
+    history: list = field(default_factory=list)   # undo points: (before, after, label)
     log: list = field(default_factory=list)       # trace of every action (Inspector)
     chat_log: list = field(default_factory=list)  # only what was sent from Chat
 
@@ -165,6 +165,23 @@ class Studio:
         return self._finish(raw, command, history.current, reply, chat)
 
     @synchronized
+    def remove(self, room, device=None):
+        name = " ".join(map(display_name, filter(None, (room, device))))
+        if self._too_fast():
+            return self._slow_down(f"Remove {name}")
+        debug = {"action": "RemoveOp", "room": room, "device": device}
+        match step(self.env.state, RemoveOp(room, device)):
+            case Ok((state, reply)):
+                rules = reply["removed_rules"]
+                extra = f" and {rules} rule(s) that used it" if rules else ""
+                reply = {"ok": True, "op": "RemoveOp", "message": f"Removed {name}{extra}.",
+                         "debug": debug}
+            case Err(error):
+                state = self.env.state
+                reply = {"ok": False, "stage": "semantic", "message": error.message, "debug": debug}
+        return self._finish(f"Remove {name}", "", state, reply)
+
+    @synchronized
     def remove_rule(self, index, expected):
         # The new grammar omits deleteStmt. Use the engine operation only for a
         # confirmed UI action, never by interpreting chat input.
@@ -201,7 +218,8 @@ class Studio:
             except OSError:
                 reply = {"ok": False, "stage": "storage", "message": "Could not save the change. Check file permissions."}
             else:
-                self.history = (self.history + [(current, state)])[-30:]
+                self.history.append((current, state, raw[:MAX_INPUT_LEN]))
+                del self.history[:-30]   # in place: the list outlives a refresh
         if reply.get("debug") is None:
             debug = inspect_command(command, self.env)
             debug["command"] = command
@@ -216,16 +234,17 @@ class Studio:
         return reply
 
     @synchronized
-    def undo(self):
-        before, after = self.history[-1]
+    def undo(self, chat=False):
+        before, after, label = self.history[-1]
         if self.env.state != after:
             self.history.clear()
             return "The home changed in another session. Undo history cleared."
         self._save(before)
         self.history.pop()
-        self._record("Undo", {"ok": True, "message": "Restored the previous home."},
-                     {"changes": diff(fields(after), fields(before))})
-        return "Restored the previous home."
+        message = f"Undone: {friendly(label, before.rooms)}"
+        self._record("Undo", {"ok": True, "message": message},
+                     {"changes": diff(fields(after), fields(before))}, chat)
+        return message
 
     @synchronized
     def reset(self):

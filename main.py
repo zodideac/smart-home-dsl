@@ -15,8 +15,13 @@ st.set_page_config(page_title="DOMUS Smart Home Studio", page_icon="🏠", layou
 # Each visitor has a home saved under ?s=<id>, so it survives a refresh.
 # DOMUS_PERSIST=1 (local use) shares one saved home instead.
 env = get_default_env() if os.environ.get("DOMUS_PERSIST") == "1" else current_env()
-if "studio" not in st.session_state or st.session_state.studio.env is not env:
-    st.session_state.studio = Studio(env)
+persist = os.environ.get("DOMUS_PERSIST") == "1"
+if (not isinstance(st.session_state.get("studio"), Studio)
+        or st.session_state.studio.env is not env):
+    # A visitor's undo points stay with their home, so a refresh keeps them.
+    # A shared saved home keeps them per browser session instead.
+    points = [] if persist else vars(env).setdefault("undo_points", [])
+    st.session_state.studio = Studio(env, history=points)
 studio = st.session_state.studio
 views = {"My Home": dashboard, "Automations": automation, "Simulator": simulation, "Assistant": chat, "Export Config": export_view}
 
@@ -33,7 +38,7 @@ page = st.radio("Workspace", list(views), horizontal=True, label_visibility="col
 with st.container(horizontal=True, vertical_alignment="center"):
     if st.button("Undo", icon=":material/undo:", disabled=not studio.history):
         try:
-            st.toast(studio.undo())
+            st.session_state.toast = studio.undo(chat=page == "Assistant")
             st.rerun()
         except OSError:
             st.error("Unable to save. Check file permissions.")

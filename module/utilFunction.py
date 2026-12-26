@@ -9,7 +9,7 @@ Functional core
     2. checks hardware mutability          (set vs simulate  -> MutabilityError)
     3. statically type-checks expressions  (Temp/Time/Bool   -> DomusTypeError)
     4. coerces units, checks manual sets against active rules, and builds the next HomeState
-    5. after a `simulate`, fires `when` rules whose condition just became true (edge-triggered)
+    5. after `set` or `simulate`, fires `when` rules whose condition just became true (edge-triggered)
 
 Imperative shell
   `Environment` holds the current HomeState and the Database. It runs `step`,
@@ -23,7 +23,7 @@ from functools import reduce
 from types import MappingProxyType
 
 from module.ASTUtils import (ARITH_OPS, BASE_UNITS, ORDER_OPS, TYPE_NAMES, UNIT_DTYPES,
-                             BinExpr, BoolLit, DeclareOp, DeleteRuleOp, DeviceRef, MutateOp,
+                             BinExpr, BoolLit, DeclareOp, DeleteRuleOp, DeviceRef, RemoveOp, MutateOp,
                              QueryOp, RuleOp, ShowOp, UnitLit, convert_unit, fmt_num)
 from module.Database import Database
 
@@ -352,7 +352,9 @@ def fire_rules(state):
         return current, latches + (now,), fired
 
     end, latches, fired = reduce(visit, state.rules, (state, (), ()))
-    rules = zip((rule for rule, _ in state.rules), latches)
+    # A rule whose condition no longer holds (even by its own action) is ready again.
+    rules = [(rule, now and compile_rule(rule)[0](end))
+             for (rule, _), now in zip(state.rules, latches)]
     return replace(end, rules=rules), list(fired)
 
 
@@ -405,6 +407,8 @@ def _transition(state, op):
             return _mutate(state, op)
         case RuleOp():
             return _add_rule(state, op)
+        case RemoveOp():
+            return _remove(state, op)
         case DeleteRuleOp():
             return _delete_rule(state, op)
         case QueryOp():
@@ -492,13 +496,45 @@ def _mutate(state, op):
             if conflict is not None:
                 return Err(conflict)
         after = state.with_value(op.room, op.device, value)
-        after, triggered = fire_rules(after) if op.verb == "simulate" else (after, [])
+        after, triggered = fire_rules(after)
         shown = format_value(dev.dtype, after.rooms[op.room][op.device].value)
         lines = ["%s is now %s." % (target, shown)] + ["Rule fired: %s" % t["rule"] for t in triggered]
         return Ok((after, {"changed": target, "value": shown, "triggered": triggered,
                            "message": "\n".join(lines)}))
 
     return lookup(state, op.room, op.device).then(mutable).then(value_fits).then(apply)
+
+
+def _threshold(state, cond):
+    """(sensor, limit, predicate) if cond compares one sensor with a constant, else None."""
+    match cond:
+        case BinExpr(op, DeviceRef() as ref, other) if not extract_refs(other):
+            limit = eval_expr(state, other)
+            return ref, limit, lambda x: OPERATORS[op](x, limit)
+        case BinExpr(op, other, DeviceRef() as ref) if not extract_refs(other):
+            limit = eval_expr(state, other)
+            return ref, limit, lambda x: OPERATORS[op](limit, x)
+    return None
+
+
+def conflicting_rules(state, new):
+    """Numbers of saved rules that set the same device differently while both
+    conditions can be true. Only single sensor-to-constant comparisons are checked."""
+    mine = _threshold(state, new.cond)
+    if mine is None:
+        return []
+    found = []
+    for number, (rule, _) in enumerate(state.rules, 1):
+        theirs = _threshold(state, rule.cond)
+        if (theirs is None or theirs[0] != mine[0]
+                or (rule.room, rule.device) != (new.room, new.device)
+                or eval_expr(state, rule.expr) == eval_expr(state, new.expr)):
+            continue
+        a, b = mine[1], theirs[1]
+        points = (a - 0.5, a, a + 0.5, (a + b) / 2, b - 0.5, b, b + 0.5)
+        if any(mine[2](x) and theirs[2](x) for x in points):
+            found.append(number)
+    return found
 
 
 def _add_rule(state, op):
@@ -536,11 +572,40 @@ def _add_rule(state, op):
         # next false -> true transition.
         after = state.with_rule(op, predicate(state))
         index = len(after.rules)
-        return Ok((after, {"rule": op.text, "index": index,
-                           "message": "Rule %d registered: %s" % (index, op.text)}))
+        reply = {"rule": op.text, "index": index,
+                 "message": "Rule %d registered: %s" % (index, op.text)}
+        if clashes := conflicting_rules(state, op):      # saved anyway, but say so
+            reply["warning"] = (
+                "Check your limits: this rule and rule %s set %s.%s differently, and both conditions "
+                "can be true at once, so it may not switch when you expect."
+                % (", ".join(map(str, clashes)), op.room, op.device))
+        return Ok((after, reply))
 
     return (check_expr(state, op.cond).then(is_condition).then(actuator)
             .then(value_fits).then(not_duplicate).then(add))
+
+
+def rules_using(state, room, device=None):
+    """Rules that read or drive a device (or anything in the room, if device is None)."""
+    def uses(rule):
+        pairs = [(rule.room, rule.device)] + [
+            (ref.room, ref.device) for e in (rule.cond, rule.expr) for ref in extract_refs(e)]
+        return any(r == room and device in (None, d) for r, d in pairs)
+    return [rule for rule, _ in state.rules if uses(rule)]
+
+
+def _remove(state, op):
+    if op.room not in state.rooms or (op.device and op.device not in state.rooms[op.room]):
+        return Err(ScopeError("That room or device no longer exists.",
+                              reason="unknown_device", room=op.room, device=op.device))
+    rooms = {room: dict(devices) for room, devices in state.rooms.items()}
+    if op.device:
+        del rooms[op.room][op.device]
+    if not op.device or not rooms[op.room]:
+        del rooms[op.room]
+    dead = rules_using(state, op.room, op.device)
+    rules = [(rule, latch) for rule, latch in state.rules if rule not in dead]
+    return Ok((replace(state, rooms=rooms, rules=rules), {"removed_rules": len(dead)}))
 
 
 def _delete_rule(state, op):

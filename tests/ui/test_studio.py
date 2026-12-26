@@ -281,13 +281,39 @@ class VisualTests(unittest.TestCase):
         self.app.slider[0].set_value(30.).run()
         self.click("Apply to Home")
         self.assertTrue(any("Living Room Fan" in s.value for s in self.app.success))
-        self.app.slider[0].set_value(31.).run()
+        self.app.slider[0].set_value(29.).run()
         self.assertTrue(any("Already active" in i.value for i in self.app.info))
         self.assertFalse(studio.chat_log)
         self.assertTrue(studio.log)
         self.page("Assistant")
         self.assertEqual(len(self.app.chat_message), 0)
         self.assertEqual(len(self.app.sidebar.children), 0)
+
+    def test_undo_survives_a_refresh_and_shows_in_chat(self):
+        self.click("Load sample home")
+        self.click("Turn on")
+        sid = self.app.query_params["s"]
+        again = AppTest.from_file(str(MAIN), default_timeout=40)
+        again.query_params["s"] = sid[0] if isinstance(sid, list) else sid
+        self.app = again.run()
+        self.page("Assistant")
+        self.click("Undo")
+        self.assertFalse(self.env.lookup("living_room", "fan").value)
+        self.assertEqual(len(self.app.chat_message), 2)
+
+    def test_remove_a_device_and_its_rules_then_undo(self):
+        self.click("Load sample home")
+        next(w for w in self.app.selectbox if w.label == "What to remove").select("fan").run()
+        self.box("Yes, remove it").check().run()
+        self.click("Remove")
+        self.assertNotIn("fan", self.env.rooms["living_room"])
+        self.assertFalse(self.env.rules)
+        self.box("Yes, remove it").check().run()      # now "Entire room"
+        self.click("Remove")
+        self.assertNotIn("living_room", self.env.rooms)
+        self.click("Undo")
+        self.click("Undo")
+        self.assertEqual(len(self.env.rules), 1)
 
     def build(self):
         app = self.app
@@ -318,7 +344,7 @@ class VisualTests(unittest.TestCase):
         for comparison, power in (("<=", "off"), (">", "on")):
             for label, option in (("Unit", "C"), ("Comparison", comparison), ("Turn device", power)):
                 next(w for w in app.selectbox if w.label == label).select(option).run()
-            app.number_input[0].set_value(30.).run()
+            app.number_input[0].set_value(28.).run()
             self.click("Save rule")
         self.assertEqual(len(self.env.rules), 2)
         before = self.env.history
@@ -334,7 +360,7 @@ class VisualTests(unittest.TestCase):
         self.assertIs(self.env.history, before)
         self.assertEqual(len(studio.history), undo_count)
         self.page("Simulator")
-        app.slider[0].set_value(31.).run()
+        app.slider[0].set_value(29.).run()
         self.click("Apply to Home")
         self.page("My Home")
         self.click("Turn off")
@@ -356,8 +382,8 @@ class VisualTests(unittest.TestCase):
         self.build()
         check_units()
         self.page("Simulator")
-        self.assertEqual((app.slider[0].min, app.slider[0].max), (-30., 60.))
-        for reading in (60., -30.):
+        self.assertEqual((app.slider[0].min, app.slider[0].max), (16., 30.))
+        for reading in (30., 16.):
             app.slider[0].set_value(reading).run()
             self.click("Apply to Home")
             self.assertEqual(self.env.lookup("kitchen", "temp").value, reading)

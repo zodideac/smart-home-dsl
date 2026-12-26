@@ -191,6 +191,13 @@ class DeleteRuleOp(Op):
 
 
 @dataclass(frozen=True)
+class RemoveOp(Op):
+    """Remove one device, or a whole room when device is None (UI only)."""
+    room: str
+    device: str | None = None
+
+
+@dataclass(frozen=True)
 class QueryOp(Op):
     """device=None -> status of the whole room; otherwise one device value."""
     room: str

@@ -24,6 +24,17 @@ class ChatTests(unittest.TestCase):
         self.assertTrue(app.warning or app.error)
         self.assertEqual(len(app.chat_message), 4)
 
+    def test_overlapping_rules_show_a_warning(self):
+        app = AppTest.from_file(MAIN, default_timeout=40).run()
+        app.radio[0].set_value("Assistant").run()
+        for command in ("define sensor temp in kitchen as 20C", "add alarm in kitchen",
+                        "if kitchen temp <= 30C turn off kitchen alarm",
+                        "if kitchen temp >= 30C turn on kitchen alarm"):
+            app.chat_input[0].set_value(command).run()
+        self.assertFalse(app.exception)
+        self.assertEqual(len(app.warning), 1)
+        self.assertIn("Kitchen Alarm", app.warning[0].value)
+
     def test_shared_display_name(self):
         normalizer = SimpleNamespace(display_name=lambda name: f"Shared {name}")
         from ui.language import display_name

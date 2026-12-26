@@ -1153,6 +1153,15 @@ class AbuseLimitTests(TaskBCase):
         self.assertEqual(self.say("what is kitchen temp")["value"], "13C")
 
 
+class UnreadableValueTests(TaskBCase):
+    def test_a_bad_value_is_not_reported_as_a_missing_room(self):
+        self.setup_kitchen()
+        for command in ("make kitchen temp nanC", "make kitchen temp nC",
+                        "set kitchen fan to banana", "if kitchen temp > nanC turn on kitchen fan"):
+            reply = self.say(command)
+            self.assertEqual(reply["debug"]["coaching"], "bad_value", command)
+
+
 class IntentionalErrorsAreNotSwallowedTests(TaskBCase):
     """Casual phrasing must still hit the real checks and explain them kindly."""
 

@@ -1,6 +1,6 @@
 import streamlit as st
 
-from module.utilFunction import temperature_bounds
+from module.utilFunction import rules_using, temperature_bounds
 from ui.language import display_name, friendly, identifier
 
 
@@ -45,10 +45,28 @@ def dashboard(studio, send):
                                 send(f"set {identifier(room)} {identifier(name)} to {target}")
     with st.expander("+ Add room or device", expanded=not rooms):
         create_device(rooms, send)
+    if rooms:
+        with st.expander("Remove a room or device"):
+            remove_items(studio, rooms)
     if studio.log:
         st.subheader("Recent updates")
         for raw, reply, _ in reversed(studio.log[-4:]):
             st.caption(friendly(reply["message"], studio.env.rooms) if reply["ok"] else reply["message"])
+
+
+def remove_items(studio, rooms):
+    room = st.selectbox("Room to change", list(rooms), format_func=display_name, key="remove:room")
+    device = st.selectbox("What to remove", [None, *rooms[room]], key=f"remove:what:{room}",
+                          format_func=lambda n: "Entire room" if n is None else display_name(n))
+    if used := rules_using(studio.env.state, room, device):
+        st.warning("These rules will be deleted too:")
+        for rule in used:
+            st.write(friendly(rule.text, rooms))
+    if st.checkbox("Yes, remove it", key=f"remove:ok:{room}:{device}"):
+        if st.button("Remove", key="remove:go"):
+            st.session_state.notice = studio.remove(room, device)
+            del st.session_state["remove:room"]
+            st.rerun()
 
 
 def create_device(rooms, send):

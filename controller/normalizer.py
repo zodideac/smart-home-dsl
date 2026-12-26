@@ -377,7 +377,7 @@ class _Ctx:
         self.resolve(lo, end)          # raises with the right coaching
         raise _Stop(Coaching("not_understood", "I couldn't tell which device you mean."))
 
-    def expr(self, lo, hi):
+    def expr(self, lo, hi, value=False):
         """Tokens -> canonical expression text (refs resolved, names quoted)."""
         out, i = [], lo
         while i < hi:
@@ -397,6 +397,11 @@ class _Ctx:
                         self.full[j] in OPS or self.full[j] in BOOLS
                         or LITERAL.match(self.full[j]) or NUMBER.match(self.full[j])):
                     j += 1
+                is_value = (value and i == lo and hi == lo + 1) or (i > lo and self.full[i - 1] in OPS)
+                err = resolve_target(self.full[i:j], self.vocab)[1] if is_value and j == i + 1 else None
+                if err and err.kind == "unknown_room" and not err.fixes:
+                    raise _Stop(Coaching("bad_value", '"%s" isn\'t a value I understand. Use a number '
+                                         'with a unit (like 25C or 10m), or on / off.' % tok))
                 room, dev = self.resolve(i, j)
                 out.append("%s %s" % (to_dsl_name(room), to_dsl_name(dev)))
                 i = j
@@ -470,7 +475,7 @@ def _mutation(ctx, verb, lo, force_set):
         v_lo = marker + 1
     else:
         (room, dev), v_lo = ctx.prefix_target(lo, n)
-    value = ctx.expr(v_lo, n) if v_lo < n else ""
+    value = ctx.expr(v_lo, n, value=True) if v_lo < n else ""
     if not value:
         info = ctx.vocab.info(room, dev)
         spaced = "%s %s" % (_spaced(room), _spaced(dev))

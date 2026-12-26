@@ -347,15 +347,14 @@ class AutomationPriorityTests(unittest.TestCase):
         run(env, DeleteRuleOp(1))
         self.assertEqual(run(env, MutateOp("set", "kitchen", "fan", BoolLit(True)))["value"], "on")
 
-    def test_manual_check_uses_current_condition_without_advancing_latches(self):
+    def test_a_manual_switch_fires_its_rule_at_once_and_the_rule_keeps_priority(self):
         env = kitchen_env()
         run(env, RuleOp(DeviceRef("kitchen", "alarm"), "kitchen", "fan", BoolLit(True)))
-        run(env, MutateOp("set", "kitchen", "alarm", BoolLit(True)))
+        reply = run(env, MutateOp("set", "kitchen", "alarm", BoolLit(True)))
+        self.assertEqual(len(reply["triggered"]), 1)
+        self.assertEqual(value(env, "kitchen", "fan"), "on")
         with self.assertRaises(RuleError):
             run(env, MutateOp("set", "kitchen", "fan", BoolLit(False)))
-        self.assertFalse(env.state.rules[0][1])
-        reply = run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(21, "C")))
-        self.assertEqual(len(reply["triggered"]), 1)
         run(env, MutateOp("set", "kitchen", "alarm", BoolLit(False)))
         self.assertEqual(run(env, MutateOp("set", "kitchen", "fan", BoolLit(False)))["value"], "off")
 
@@ -397,6 +396,43 @@ class QueryTests(unittest.TestCase):
             value(env, "kitchen", "oven")
         with self.assertRaises(ScopeError):
             run(env, QueryOp("garage"))
+
+
+class OverlapWarningTests(unittest.TestCase):
+    def warned(self, first, second, on=False):
+        env = kitchen_env()
+        for (op, limit), action in ((first, on), (second, True)):
+            reply = run(env, RuleOp(BinExpr(op, DeviceRef("kitchen", "temp"), UnitLit(limit, "C")),
+                                    "kitchen", "alarm", BoolLit(action)))
+        self.assertEqual(len(env.rules), 2)                 # a warning never blocks saving
+        return "warning" in reply
+
+    def test_opposite_actions_that_can_both_be_true_are_flagged(self):
+        for first, second in ((("<=", 30), (">=", 30)), (("<", 35), (">", 30)), (("==", 30), (">=", 30))):
+            self.assertTrue(self.warned(first, second), (first, second))
+
+    def test_separate_ranges_and_matching_actions_are_not_flagged(self):
+        for first, second in ((("<", 30), (">=", 30)), (("<", 28), (">", 30)), (("<", 30), (">", 30))):
+            self.assertFalse(self.warned(first, second), (first, second))
+        self.assertFalse(self.warned(("<=", 30), (">=", 30), on=True))
+
+    def test_constant_on_the_left_is_understood(self):
+        env = kitchen_env()
+        temp = DeviceRef("kitchen", "temp")
+        run(env, RuleOp(BinExpr(">=", UnitLit(30, "C"), temp), "kitchen", "alarm", BoolLit(False)))
+        reply = run(env, hot_rule(">=", UnitLit(86, "F"), device="alarm"))      # 86F = 30C
+        self.assertIn("rule 1 set kitchen.alarm differently", reply["warning"])
+
+
+class ManualTriggerTests(unittest.TestCase):
+    def test_set_fires_rules_and_a_self_cancelling_rule_works_every_time(self):
+        env = kitchen_env()
+        run(env, RuleOp(BinExpr("==", DeviceRef("kitchen", "alarm"), BoolLit(True)),
+                        "kitchen", "alarm", BoolLit(False)))
+        for _ in range(3):
+            reply = run(env, MutateOp("set", "kitchen", "alarm", BoolLit(True)))
+            self.assertEqual(len(reply["triggered"]), 1)
+            self.assertEqual(value(env, "kitchen", "alarm"), "off")
 
 
 class ShowTests(unittest.TestCase):

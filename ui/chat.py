@@ -6,6 +6,8 @@ from ui.language import friendly
 def feedback(reply, rooms):
     if reply["ok"]:
         st.write(friendly(reply["message"], rooms))
+        if reply.get("warning"):
+            st.warning(friendly(reply["warning"], rooms))
         for event in reply.get("triggered", []):
             st.success(f'{friendly(event["target"], rooms)} is now {event["value"]}.')
     elif reply.get("stage") == "syntax":
