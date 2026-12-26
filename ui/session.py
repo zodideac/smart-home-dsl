@@ -1,0 +1,53 @@
+"""One saved home per visitor, keyed by ?s=<8 hex digits> in the URL."""
+import os
+import re
+import secrets
+import tempfile
+import time
+from pathlib import Path
+
+import streamlit as st
+
+from module.Database import Database
+from module.utilFunction import Environment
+
+FOLDER = Path(tempfile.gettempdir()) / "domus_sessions"
+MAX_AGE = 24 * 60 * 60
+
+
+def prune():
+    """Delete session files not opened or changed for 24 hours."""
+    for path in FOLDER.glob("*"):
+        try:
+            if time.time() - path.stat().st_mtime > MAX_AGE:
+                path.unlink()
+        except OSError:
+            pass                      # already gone, or in use
+
+
+def session_db(sid):
+    FOLDER.mkdir(exist_ok=True)
+    path = FOLDER / f"{sid}.json"
+    if path.exists():
+        os.utime(path)                # opening a home keeps it for another day
+    return Database(str(path))
+
+
+@st.cache_resource(show_spinner=False)
+def startup():
+    prune()                           # once per server process
+
+
+# Tabs with the same id share one Environment, so they can't overwrite each other.
+@st.cache_resource(ttl=MAX_AGE, max_entries=500, show_spinner=False)
+def session_env(sid):
+    return Environment(session_db(sid))
+
+
+def current_env():
+    startup()
+    sid = st.query_params.get("s", "")
+    if not re.fullmatch(r"[0-9a-f]{8}", sid):
+        sid = secrets.token_hex(4)
+    st.query_params["s"] = sid
+    return session_env(sid)

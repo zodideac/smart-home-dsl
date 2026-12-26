@@ -4,11 +4,15 @@ from pathlib import Path
 from unittest.mock import patch
 
 from streamlit.testing.v1 import AppTest
+from memory import use_memory_sessions
 
 MAIN = str(Path(__file__).resolve().parents[2] / "main.py")
 
 
 class ChatTests(unittest.TestCase):
+    def setUp(self):
+        use_memory_sessions(self)
+
     def test_chat_handles_valid_and_invalid_input(self):
         app = AppTest.from_file(MAIN, default_timeout=40).run()
         app.radio[0].set_value("Chat").run()

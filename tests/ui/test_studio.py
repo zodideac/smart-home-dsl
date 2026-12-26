@@ -4,6 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+import streamlit as st
 import yaml
 from streamlit.testing.v1 import AppTest
 
@@ -14,6 +15,10 @@ from module.Exporter import home_assistant_automations
 from module.utilFunction import Err
 from ui.studio import Studio
 from ui.language import shared
+from memory import use_memory_sessions
+
+
+MAIN = Path(__file__).resolve().parents[2] / "main.py"
 
 
 class StudioTests(unittest.TestCase):
@@ -116,12 +121,12 @@ class StudioTests(unittest.TestCase):
 
 class VisualTests(unittest.TestCase):
     def setUp(self):
+        self.store = use_memory_sessions(self)
         self.app = self.open()
         self.env = self.app.session_state["studio"].env
 
     def open(self):
-        main = str(Path(__file__).resolve().parents[2] / "main.py")
-        return AppTest.from_file(main, default_timeout=40).run()
+        return AppTest.from_file(str(MAIN), default_timeout=40).run()
 
     def click(self, title):
         next(b for b in self.app.button if b.label == title).click().run()
@@ -133,6 +138,30 @@ class VisualTests(unittest.TestCase):
 
     def box(self, label):
         return next(c for c in self.app.checkbox if c.label == label)
+
+    def test_refresh_keeps_the_home_and_reset_clears_only_this_one(self):
+        self.click("Load sample home")
+        self.assertEqual([t.value for t in self.app.toast], ["Sample home loaded."])
+        self.assertFalse(any("Sample home" in m.value for m in self.app.markdown))
+        other = self.open()
+        next(b for b in other.button if b.label == "Load sample home").click().run()
+        sid = self.app.query_params["s"]
+        sid = sid[0] if isinstance(sid, list) else sid
+        self.assertRegex(sid, r"^[0-9a-f]{8}$")
+        self.assertEqual(len(self.store), 2)
+
+        st.cache_resource.clear()                 # as after a server restart
+        again = AppTest.from_file(str(MAIN), default_timeout=40)
+        again.query_params["s"] = sid
+        again.run()
+        env = again.session_state["studio"].env
+        self.assertEqual(env.snapshot(), self.env.snapshot())
+
+        self.app = again
+        self.box("I understand").check().run()
+        self.click("Reset everything")
+        self.assertFalse(self.store[sid]["rooms"])
+        self.assertEqual(sum(bool(home["rooms"]) for home in self.store.values()), 1)
 
     def test_sessions_are_isolated(self):
         self.click("Load sample home")

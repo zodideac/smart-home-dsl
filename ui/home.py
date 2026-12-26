@@ -16,7 +16,10 @@ def dashboard(studio, send):
         st.subheader("Welcome! Set up your first room")
         st.write("Load the sample home, or add your own temperature sensor below.")
         if st.button("Load sample home", type="primary"):
-            st.session_state.notice = studio.load_sample()
+            reply = studio.load_sample()
+            # A success is a toast, shown after the rerun so it isn't lost.
+            st.session_state["toast" if reply["ok"] else "notice"] = (
+                reply["message"] if reply["ok"] else reply)
             st.rerun()
     if rooms:
         st.subheader("All Rooms")
