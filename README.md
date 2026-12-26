@@ -2,7 +2,7 @@
 
 DOMUS Smart Home Studio is a smart home configurator, simulator, and chatbot built with Streamlit, ANTLR 4.9.2, and a Python 3.10+ functional core. You can set up rooms and rules with visual forms or casual English, test sensor changes safely with a slider, undo changes, inspect the language pipeline, and export Home Assistant YAML or JSON.
 
-![Dashboard with rooms and device controls](docs/dashboard.png)
+![Dashboard with rooms and device controls](resources/images/dashboard.png)
 
 ## Quick start
 
@@ -25,7 +25,7 @@ Open the local URL printed by Streamlit and stop the server with **Ctrl+C**. Eac
 5. **Undo and Developer View:** Click **Undo** at the top to restore the previous committed state and rule latch. Toggle **Developer View** to inspect `canonical_dsl`, AST dump, room bindings, state diffs, and coaching metadata.
 6. **Export Config:** Preview and download Home Assistant `automations.yaml` or JSON drafts (with Fahrenheit and minutes converted to Celsius and seconds).
 
-[Rule builder](docs/automation.png) · [Simulator](docs/preview.png) · [Assistant](docs/chat.png) · [Export Config](docs/export.png)
+[Rule builder](resources/images/automation.png) · [Simulator](resources/images/preview.png) · [Assistant](resources/images/chat.png) · [Export Config](resources/images/export.png)
 
 ## Supported commands
 
@@ -60,21 +60,21 @@ The generated parser causes one expected skip (`MissingAntlrTests`), which verif
 
 ```text
 smart-home-dsl/
-├── main.py                     # Streamlit entry point, top navigation, Undo, Developer View
-├── .streamlit/config.toml      # Theme and minimal client toolbar settings
+├── main.py                      # Streamlit entry point, top navigation, Undo, Developer View
+├── .streamlit/config.toml       # Theme and minimal client toolbar settings
 ├── controller/
-│   ├── normalizer.py           # Casual English normalizer, name helpers, coaching
-│   └── getResponseForUser.py   # ANTLR parse, fallback normalizer, run_command, debug schema
+│   ├── normalizer.py            # Casual English normalizer, name helpers, coaching
+│   └── getResponseForUser.py    # ANTLR parse, fallback normalizer, run_command, debug schema
 ├── module/
 │   ├── ASTGeneration.py         # ANTLR DomusVisitor -> frozen Op nodes
 │   ├── ASTUtils.py              # Frozen AST dataclasses and curried convert_unit
 │   ├── utilFunction.py          # Immutable HomeState, Ok/Err, step(), closures, History
 │   ├── Exporter.py              # HomeState -> Home Assistant YAML / JSON exporter
 │   └── Database.py              # Atomic JSON persistence
-├── ui/                           # Streamlit views, Studio session adapter, form helpers
+├── ui/                          # Streamlit views, Studio session adapter, form helpers
 ├── parserAnalyzer/              # Domus.g4, ANTLR JAR, CompiledFiles, run.py, unit/pipeline tests
 ├── tests/ui/                    # Streamlit AppTest UI suite and memory session helpers
-└── docs/                        # Screenshots, demo script, slides, compatibility notes
+└── resources/                   # Materials
 ```
 
 ## Notes and limits

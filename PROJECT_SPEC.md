@@ -44,7 +44,7 @@ smart-home-dsl/
 │   ├── CompiledFiles/               # Generated DomusLexer, DomusParser, DomusVisitor
 │   └── tests/                       # test_semantics.py, test_facades.py, test_pipeline.py
 ├── tests/ui/                        # test_chat.py, test_studio.py, memory.py (Streamlit AppTest)
-├── docs/                            # Screenshots, demo-script.md, DOMUS-Studio.pptx, worklogs
+├── resources/                       # Materials
 └── requirements.txt                 # antlr4-python3-runtime==4.9.2, streamlit>=1.55, PyYAML>=6.0
 ```
 
