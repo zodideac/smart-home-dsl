@@ -54,7 +54,7 @@ Input is case insensitive. Canonical syntax is always tried first, and casual En
 The generated parser causes one expected skip (`MissingAntlrTests`), which verifies how the controller handles missing parser files.
 
 - `run.py test` covers **293 tests** across the pipeline (178), semantics (100) and facades (15). With the generated parser present, 292 passed and the missing-parser check passed separately in an isolated copy.
-- `tests/ui` covers **22 tests** across `My Home`, `Automations`, `Simulator`, `Assistant`, `Export Config`, `Developer View`, temperature limits and `?s=` session isolation across refreshes.
+- `tests/ui` covers **24 tests** across `My Home`, `Automations`, `Simulator`, `Assistant`, `Export Config`, `Developer View`, temperature limits and `?s=` session isolation across refreshes.
 - After editing `parserAnalyzer/Domus.g4`, run `python parserAnalyzer/run.py gen` (requires Java) before running tests.
 
 ## Project structure

@@ -40,6 +40,18 @@ class StudioTests(unittest.TestCase):
         self.home.undo()
         self.assertEqual(self.home.env.snapshot(), before)
 
+    def test_shared_home_reopens_stale_environment_without_resetting_the_file(self):
+        stale = self.home.env
+        before = self.path.read_bytes()
+        del stale.load_warnings
+        with patch.object(controller, "_default_env", stale), \
+             patch.object(controller, "DEFAULT_DB_PATH", str(self.path)):
+            restored = controller.get_default_env()
+            self.assertIsNot(restored, stale)
+            self.assertIs(controller.get_default_env(), restored)
+            self.assertEqual(restored.snapshot(), stale.snapshot())
+            self.assertEqual(self.path.read_bytes(), before)
+
     def test_casual_input_and_inspector(self):
         raw = "Turn on living room fan"
         reply = self.home.run(raw)
@@ -178,6 +190,28 @@ class VisualTests(unittest.TestCase):
         other = self.open().session_state["studio"]
         self.assertTrue(self.env.rooms)
         self.assertFalse(other.env.rooms)
+
+    def test_cached_home_from_before_temperature_limits_is_reloaded_once(self):
+        self.click("Load sample home")
+        sid = self.app.query_params["s"]
+        sid = sid[0] if isinstance(sid, list) else sid
+        saved = self.store[sid]["rooms"]["living_room"]["temp"]
+        saved["value"] = 100
+        del self.env.load_warnings  # Simulate the object cached before the deploy.
+        self.app.run()
+        self.assertFalse(self.app.exception)
+        restored = self.app.session_state["studio"].env
+        self.assertIsNot(restored, self.env)
+        self.assertTrue(self.app.warning)
+        self.assertEqual(saved["value"], 100)
+        self.assertEqual(restored.lookup("living_room", "temp").value, 60)
+        self.assertEqual(len(restored.rules), 1)
+        self.page("Simulator")
+        self.assertIs(self.app.session_state["studio"].env, restored)
+        self.app.slider[0].set_value(20.).run()
+        self.click("Apply to Home")
+        self.assertEqual(self.store[sid]["rooms"]["living_room"]["temp"]["value"], 20)
+        self.assertFalse(self.app.warning)
 
     def test_sample_home_names_latch_and_chat_log(self):
         self.click("Load sample home")

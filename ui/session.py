@@ -50,4 +50,10 @@ def current_env():
     if not re.fullmatch(r"[0-9a-f]{8}", sid):
         sid = secrets.token_hex(4)
     st.query_params["s"] = sid
-    return session_env(sid)
+    env = session_env(sid)
+    # Streamlit can retain a pre-deploy Environment across script reloads.
+    # Reopen just this home so the temperature migration runs before rendering.
+    if not isinstance(env, Environment) or not hasattr(env, "load_warnings"):
+        session_env.clear(sid)
+        env = session_env(sid)
+    return env

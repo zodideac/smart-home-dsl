@@ -106,6 +106,6 @@ smart-home-dsl/
 pip install -r requirements.txt
 python parserAnalyzer/run.py gen                  # regenerate ANTLR files (requires Java)
 python parserAnalyzer/run.py test                 # 293 tests (292 passed, missing-parser test run separately)
-python -m unittest discover -s tests/ui -v        # 22 UI tests including temperature limits
+python -m unittest discover -s tests/ui -v        # 24 UI tests including temperature limits and cached homes
 python -m streamlit run main.py                   # launch DOMUS Smart Home Studio
 ```

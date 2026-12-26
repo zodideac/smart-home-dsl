@@ -136,7 +136,7 @@ _default_env = None
 
 def get_default_env():
     global _default_env
-    if _default_env is None:
+    if not isinstance(_default_env, Environment) or not hasattr(_default_env, "load_warnings"):
         _default_env = Environment(Database(DEFAULT_DB_PATH))
     return _default_env
 
