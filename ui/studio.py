@@ -3,11 +3,13 @@
 The core computes every change as a new, immutable HomeState (run_command / step);
 this class decides whether to save it and keeps this session's undo points.
 """
+import time
+from collections import deque
 from threading import RLock
 from functools import wraps
 from dataclasses import dataclass, field
 
-from controller.getResponseForUser import run_command
+from controller.getResponseForUser import MAX_INPUT_LEN, run_command
 from module.ASTUtils import DeleteRuleOp
 from module.utilFunction import (DomusError, Environment, Err, HomeState, Ok, extract_refs,
                                  snapshot, step)
@@ -24,6 +26,24 @@ def synchronized(method):
         with _lock:
             return method(*args, **kwargs)
     return call
+
+
+RATE_LIMIT_COUNT = 25
+RATE_LIMIT_WINDOW = 10.0      # seconds
+MAX_ROOMS = 15
+MAX_DEVICES_PER_ROOM = 20
+MAX_RULES = 30
+MAX_LOG = 100                 # trace and chat entries kept per session
+
+
+def over_quota(before, after):
+    """A message if the change grows the home past a limit, else None."""
+    checks = [(len(after.rooms), len(before.rooms), MAX_ROOMS, "rooms"),
+              (len(after.rules), len(before.rules), MAX_RULES, "rules")]
+    checks += [(len(devices), len(before.rooms.get(room, {})), MAX_DEVICES_PER_ROOM, "devices per room")
+               for room, devices in after.rooms.items()]
+    return next((f"A home is limited to {limit} {what}." for new, old, limit, what in checks
+                 if new > limit and new > old), None)
 
 
 SAMPLE = (
@@ -82,8 +102,35 @@ class Studio:
     log: list = field(default_factory=list)       # trace of every action (Inspector)
     chat_log: list = field(default_factory=list)  # only what was sent from Chat
 
+    recent: deque = field(default_factory=deque)  # times of the latest commands
+
+    def _too_fast(self):
+        now = time.monotonic()
+        while self.recent and now - self.recent[0] >= RATE_LIMIT_WINDOW:
+            self.recent.popleft()
+        if len(self.recent) >= RATE_LIMIT_COUNT:
+            return True
+        self.recent.append(now)
+        return False
+
+    def _record(self, raw, reply, debug, chat=False):
+        entry = (raw[:MAX_INPUT_LEN], reply, debug)
+        self.log.append(entry)
+        del self.log[:-MAX_LOG]
+        if chat:
+            self.chat_log.append(entry)
+            del self.chat_log[:-MAX_LOG]
+
+    def _slow_down(self, raw, chat=False):
+        reply = {"ok": False, "stage": "limit", "debug": {"limit": "rate"},
+                 "message": "You're going a bit fast. Please wait a few seconds and try again."}
+        self._record(raw, reply, {"limit": "rate", "changes": {}}, chat)
+        return reply
+
     @synchronized
     def load_sample(self):
+        if self._too_fast():
+            return self._slow_down("Load sample home")
         history = self.env.history
         if history.current.rooms:
             return {"ok": False, "stage": "semantic", "message": "The home already has rooms."}
@@ -111,17 +158,18 @@ class Studio:
 
     @synchronized
     def run(self, raw, chat=False):
+        if self._too_fast():
+            return self._slow_down(raw, chat)
         command = canonical(raw, self.env.rooms)
         history, reply = run_command(self.env.history, command)
-        reply = self._finish(raw, command, history.current, reply)
-        if chat:
-            self.chat_log.append(self.log[-1])
-        return reply
+        return self._finish(raw, command, history.current, reply, chat)
 
     @synchronized
     def remove_rule(self, index, expected):
         # The new grammar omits deleteStmt. Use the engine operation only for a
         # confirmed UI action, never by interpreting chat input.
+        if self._too_fast():
+            return self._slow_down(f"Delete rule {index}")
         if not 1 <= index <= len(self.env.rules) or self.env.rules[index - 1].text != expected:
             return {"ok": False, "stage": "semantic", "message": "Rules changed. Confirm removal again."}
         title = f"Delete rule {index}"
@@ -138,8 +186,12 @@ class Studio:
         # Env.commit saves first, so an I/O failure leaves the current home untouched.
         self.env.commit(self.env.history.push(state))
 
-    def _finish(self, raw, command, state, reply):
+    def _finish(self, raw, command, state, reply, chat=False):
         current = self.env.state
+        if reply["ok"] and (message := over_quota(current, state)):
+            state = current
+            reply = {"ok": False, "stage": "limit", "message": message,
+                     "debug": dict(reply.get("debug") or {}, limit="quota")}
         changes = diff(fields(current), fields(state))
         if reply["ok"] and state != current:              # latches count as a change too
             if self.history and current != self.history[-1][1]:
@@ -160,7 +212,7 @@ class Studio:
                 trace = inspect_command(debug["canonical_dsl"], self.env)
                 debug["scope"] = trace.get("scope", {})
         debug.setdefault("changes", changes if reply["ok"] else {})
-        self.log.append((raw, reply, debug))
+        self._record(raw, reply, debug, chat)
         return reply
 
     @synchronized
@@ -171,8 +223,8 @@ class Studio:
             return "The home changed in another session. Undo history cleared."
         self._save(before)
         self.history.pop()
-        self.log.append(("Undo", {"ok": True, "message": "Restored the previous home."},
-                         {"changes": diff(fields(after), fields(before))}))
+        self._record("Undo", {"ok": True, "message": "Restored the previous home."},
+                     {"changes": diff(fields(after), fields(before))})
         return "Restored the previous home."
 
     @synchronized

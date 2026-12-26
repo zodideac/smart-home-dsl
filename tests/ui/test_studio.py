@@ -1,4 +1,6 @@
+import itertools
 import json
+import os
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -14,6 +16,7 @@ from module.utilFunction import Environment
 from module.Exporter import home_assistant_automations
 from module.utilFunction import Err
 from ui.studio import Studio
+from ui import session
 from ui.language import shared
 from memory import use_memory_sessions
 
@@ -139,6 +142,62 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(data[0]["action"][0]["target"]["entity_id"], "switch.living_room_fan")
         self.home.run("when living_room temp == 30C then set living_room fan to off")
         self.assertIsInstance(home_assistant_automations(self.home.env.state), Err)
+
+
+class LimitTests(unittest.TestCase):
+    def setUp(self):
+        self.home = Studio(Environment())
+
+    def slow_clock(self):
+        """Each command arrives 11 s after the last, so only quotas apply."""
+        return patch("ui.studio.time.monotonic", side_effect=itertools.count(step=11))
+
+    def test_rate_limit_slides(self):
+        with patch("ui.studio.time.monotonic", return_value=100.0) as clock:
+            for _ in range(25):
+                self.assertTrue(self.home.run("show devices")["ok"])
+            for reply in (self.home.run("add fan in den", chat=True), self.home.load_sample(),
+                          self.home.remove_rule(1, "x")):
+                self.assertEqual(reply["stage"], "limit")
+            self.assertFalse(self.home.env.rooms)
+            self.assertEqual(len(self.home.chat_log), 1)
+            clock.return_value = 110.0
+            self.assertTrue(self.home.run("add fan in den")["ok"])
+
+    def test_room_and_device_quotas(self):
+        with self.slow_clock():
+            names = ", ".join(f"d{i}" for i in range(20))
+            self.assertTrue(self.home.run(f"add {names} in hall")["ok"])
+            self.assertEqual(self.home.run("add extra in hall")["stage"], "limit")
+            for i in range(14):
+                self.assertTrue(self.home.run(f"add fan in room{i}")["ok"])
+            self.assertEqual(self.home.run("add fan in attic")["stage"], "limit")
+        self.assertEqual(len(self.home.env.rooms), 15)
+        self.assertEqual(len(self.home.env.rooms["hall"]), 20)
+
+    def test_rule_quota(self):
+        with self.slow_clock():
+            self.home.run("add sensor temp in den at 20C")
+            self.home.run("add fan in den")
+            for i in range(30):
+                self.assertTrue(self.home.run(f"if den temp > {i}C turn on den fan")["ok"], i)
+            self.assertEqual(self.home.run("if den temp > 40C turn on den fan")["stage"], "limit")
+            self.assertTrue(self.home.remove_rule(1, self.home.env.rules[0].text)["ok"])
+        self.assertEqual(len(self.home.env.rules), 29)
+
+
+class SessionFileTests(unittest.TestCase):
+    def test_oldest_files_are_evicted_and_bad_ids_refused(self):
+        with TemporaryDirectory() as tmp, patch.object(session, "FOLDER", Path(tmp)), \
+                patch.object(session, "MAX_SESSIONS", 3):
+            for age, sid in enumerate(("00000001", "00000002", "00000003", "00000004")):
+                session.session_db(sid).save({"rooms": {}, "rules": []})
+                os.utime(Path(tmp) / f"{sid}.json", (1000 + age, 1000 + age))
+            self.assertEqual(sorted(p.stem for p in Path(tmp).glob("*.json")),
+                             ["00000002", "00000003", "00000004"])
+            for bad in ("../../etc", "ABCDEF12", "1234567", "12345678\n"):
+                with self.assertRaises(ValueError):
+                    session.session_db(bad)
 
 
 class VisualTests(unittest.TestCase):

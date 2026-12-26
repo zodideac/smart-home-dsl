@@ -1103,6 +1103,31 @@ class WrongUnitQueryEndToEndTests(TaskBCase):
                          "kitchen.fan holds Bool and cannot be shown in fahrenheit.")
 
 
+class AbuseLimitTests(TaskBCase):
+    def test_redeclaring_a_sensor_suggests_a_reading_that_works(self):
+        self.setup_kitchen()
+        reply = self.say("define sensor temp in kitchen as 10C")
+        self.assertEqual(reply["suggestions"], ["make kitchen temp 30C"])
+        self.assertTrue(self.say(reply["suggestions"][0])["ok"])
+
+    def test_input_over_300_characters_is_rejected_before_parsing(self):
+        reply = self.say("show devices" + " " * 289)          # 301 characters
+        self.assertEqual((reply["ok"], reply["error_type"], reply["debug"]["coaching"]),
+                         (False, "Syntax Error", "too_long"))
+        self.assertEqual(len(reply["debug"]["raw_input"]), 300)
+        self.assertTrue(self.say("show devices" + " " * 288)["ok"])
+
+    def test_expressions_over_25_nodes_are_rejected(self):
+        self.setup_kitchen()
+        ok = "simulate kitchen temp as " + " + ".join(["1c"] * 13)       # 25 nodes
+        big = "simulate kitchen temp as " + " + ".join(["1c"] * 14)      # 27 nodes
+        self.assertTrue(self.say(ok)["ok"])
+        for command in (big, big.replace("simulate kitchen temp as", "make kitchen temp")):
+            reply = self.say(command)
+            self.assertEqual((reply["ok"], reply["debug"]["coaching"]), (False, "too_complex"), command)
+        self.assertEqual(self.say("what is kitchen temp")["value"], "13C")
+
+
 class IntentionalErrorsAreNotSwallowedTests(TaskBCase):
     """Casual phrasing must still hit the real checks and explain them kindly."""
 

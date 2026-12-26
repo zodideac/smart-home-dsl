@@ -202,8 +202,12 @@ def _scope(err, op, vocab):
         return Coaching("scope", 'I found %s, but nothing called "%s" in it.%s' % (
             display_name(room), _spaced(device), tail), ("check %s" % _spaced(room),))
     if reason == "duplicate":
+        info = vocab.info(room, device)
+        spaced = "%s %s" % (_spaced(room), _spaced(device))
+        hint = ("make %s %s" % (spaced, _sample(vocab, room, device))
+                if info and info.kind == "sensor" else "turn on %s" % spaced)
         return Coaching("scope", "%s already exists in %s." % (display_name(device), display_name(room)),
-                        ("turn on %s %s" % (_spaced(room), _spaced(device)),))
+                        (hint,))
     return Coaching("scope", "Sorry, that didn't work: %s" % err.message)
 
 
@@ -226,7 +230,7 @@ def _mutability(err, op, vocab):
                                       "and %s is a sensor." % name)
     hint = "make %s %s" % (spaced, _sample(vocab, room, device))
     return Coaching("mutability", "%s is a read-only sensor, so it can't be set directly. Use the "
-                                  "What-If slider, or try: %s" % (name, hint), (hint,))
+                                  "Simulator slider, or try: %s" % (name, hint), (hint,))
 
 
 def _type(err, op, vocab):
@@ -308,14 +312,36 @@ def semantic_error_reply(err, op, vocab, debug):
 
 
 # ------------------------------------------------------------------------ pipeline
+MAX_INPUT_LEN = 300
+MAX_EXPR_NODES = 25
+
+
+def _expr_nodes(expr):
+    if expr is None:
+        return 0
+    return 1 + _expr_nodes(getattr(expr, "left", None)) + _expr_nodes(getattr(expr, "right", None))
+
+
+def _within_limits(op, debug):
+    """(op, debug), or (None, reply) if one of its expressions is too large."""
+    if max(_expr_nodes(getattr(op, name, None)) for name in ("cond", "expr")) > MAX_EXPR_NODES:
+        return None, coaching_reply(Coaching(
+            "too_complex", "That calculation is too complicated. Please use a shorter one."), debug)
+    return op, debug
+
+
 def compile_command(text, vocab):
     """Everything before execution. Returns (op, debug) or (None, reply). Pure."""
+    if len(text) > MAX_INPUT_LEN:        # checked before any parsing
+        return None, coaching_reply(Coaching(
+            "too_long", "That command is too long. Please keep it to %d characters." % MAX_INPUT_LEN),
+            new_debug(text[:MAX_INPUT_LEN]))
     raw = text.strip().lower()           # input is case-insensitive: normalise once
     debug = new_debug(text)
     try:
         op = build_ast(parse(raw))
         debug.update(canonical_dsl=raw, ast_repr=describe_ast(op))
-        return op, debug
+        return _within_limits(op, debug)
     except DomusSyntaxError as first:
         parser_detail = first.message
         debug["parser_message"] = parser_detail
@@ -331,7 +357,7 @@ def compile_command(text, vocab):
         return None, coaching_reply(fallback, debug, second.message)
     debug.update(canonical_dsl=result.canonical, normalized=True, pattern=result.pattern,
                  ast_repr=describe_ast(op))
-    return op, debug
+    return _within_limits(op, debug)
 
 
 def run_command(history, text):

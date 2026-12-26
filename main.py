@@ -56,10 +56,10 @@ if command := st.session_state.pop("pending_command", None):
 st.title("Manage Your Smart Home" if page == "My Home" else page)
 if message := st.session_state.pop("toast", None):
     st.toast(message)
-if studio.env.load_warnings:
+if getattr(studio.env, "load_warnings", ()):
     st.warning("Older temperature data needed adjustment. The next save will create "
                "a backup beside the original file before writing these changes.")
-    for warning in studio.env.load_warnings:
+    for warning in getattr(studio.env, "load_warnings", ()):
         st.text(warning)
 if "notice" in st.session_state:
     notice = st.session_state.pop("notice")
