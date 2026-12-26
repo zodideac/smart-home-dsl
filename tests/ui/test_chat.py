@@ -15,7 +15,7 @@ class ChatTests(unittest.TestCase):
 
     def test_chat_handles_valid_and_invalid_input(self):
         app = AppTest.from_file(MAIN, default_timeout=40).run()
-        app.radio[0].set_value("Chat").run()
+        app.radio[0].set_value("Assistant").run()
         app.chat_input[0].set_value("define sensor temp in kitchen as 20C").run()
         env = app.session_state["studio"].env
         self.assertEqual(env.snapshot()["rooms"]["kitchen"]["temp"]["value"], "20C")
@@ -37,7 +37,7 @@ class ChatTests(unittest.TestCase):
         with patch("ui.studio.run_command", side_effect=lambda history, text: (history, reply)) as respond, \
              patch("ui.studio.inspect_command", side_effect=AssertionError("Unexpected reparse")):
             app = AppTest.from_file(MAIN, default_timeout=40).run()
-            app.radio[0].set_value("Chat").run()
+            app.radio[0].set_value("Assistant").run()
             app.chat_input[0].set_value("???").run()
             self.assertFalse(app.exception)
             self.assertEqual(app.warning[0].value, "Try again")

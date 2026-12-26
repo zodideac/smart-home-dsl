@@ -55,7 +55,7 @@ def chat(studio, send):
 
 def inspector(studio):
     st.divider()
-    st.subheader("Under the hood")
+    st.subheader("Developer View")
     if not studio.log:
         st.caption("Run a command to see its trace.")
         return

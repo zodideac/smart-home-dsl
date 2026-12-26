@@ -53,7 +53,7 @@ with st.container(horizontal=True, vertical_alignment="center"):
 if command := st.session_state.pop("pending_command", None):
     send(command)
 
-st.title("Manage Your Smart Home" if page == "Dashboard" else page)
+st.title("Manage Your Smart Home" if page == "My Home" else page)
 if message := st.session_state.pop("toast", None):
     st.toast(message)
 if "notice" in st.session_state:

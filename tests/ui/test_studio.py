@@ -159,7 +159,7 @@ class VisualTests(unittest.TestCase):
 
         self.app = again
         self.box("I understand").check().run()
-        self.click("Reset everything")
+        self.click("Clear all rooms")
         self.assertFalse(self.store[sid]["rooms"])
         self.assertEqual(sum(bool(home["rooms"]) for home in self.store.values()), 1)
 
@@ -174,7 +174,7 @@ class VisualTests(unittest.TestCase):
         studio = self.app.session_state["studio"]
         self.assertEqual(set(self.env.rooms), {"living_room", "kitchen"})
         self.assertEqual(len(self.env.rules), 1)
-        self.page("What-If")
+        self.page("Simulator")
         self.app.slider[0].set_value(30.).run()
         self.click("Apply to Home")
         self.assertTrue(any("Living Room Fan" in s.value for s in self.app.success))
@@ -182,7 +182,7 @@ class VisualTests(unittest.TestCase):
         self.assertTrue(any("Already active" in i.value for i in self.app.info))
         self.assertFalse(studio.chat_log)
         self.assertTrue(studio.log)
-        self.page("Chat")
+        self.page("Assistant")
         self.assertEqual(len(self.app.chat_message), 0)
         self.assertEqual(len(self.app.sidebar.children), 0)
 
@@ -193,7 +193,7 @@ class VisualTests(unittest.TestCase):
         next(w for w in app.selectbox if w.label == "Room").select("kitchen").run()
         next(w for w in app.selectbox if w.label == "Device template").select("Fan").run()
         self.click("Add device")
-        self.page("Automation")
+        self.page("Automations")
         self.click("Save rule")
         self.assertEqual(len(self.env.rules), 1)
 
@@ -201,7 +201,7 @@ class VisualTests(unittest.TestCase):
         self.click("Add device")
         self.assertTrue(self.app.warning)
         self.assertFalse(self.env.rooms)
-        self.page("Chat")
+        self.page("Assistant")
         self.click("All devices")
         self.app.run()
         self.assertEqual(len(self.app.chat_message), 2)
@@ -219,10 +219,10 @@ class VisualTests(unittest.TestCase):
         self.click("Turn on")
         self.assertTrue(self.env.lookup("living_room", name).value)
         self.click("Turn off")
-        self.page("Automation")
+        self.page("Automations")
         self.click("Save rule")
         self.assertEqual(len(self.env.rules), 1)
-        self.page("What-If")
+        self.page("Simulator")
         app.slider[0].set_value(30.).run()
         self.assertFalse(self.env.lookup("living_room", name).value)
         self.click("Apply to Home")
@@ -230,7 +230,7 @@ class VisualTests(unittest.TestCase):
 
     def test_visual_flow(self):
         self.build()
-        self.page("What-If")
+        self.page("Simulator")
         self.app.slider[0].set_value(30.).run()
         self.assertFalse(self.env.lookup("kitchen", "fan").value)
         self.click("Apply to Home")
@@ -239,7 +239,7 @@ class VisualTests(unittest.TestCase):
         self.assertTrue(self.app.json)
         self.click("Undo")
         self.assertFalse(self.env.lookup("kitchen", "fan").value)
-        self.page("Export")
+        self.page("Export Config")
         self.assertIn("numeric_state", self.app.code[0].value)
         self.app.selectbox[0].select("JSON").run()
         self.assertEqual(len(json.loads(self.app.code[0].value)), 1)
@@ -253,6 +253,6 @@ class VisualTests(unittest.TestCase):
         self.click("Delete rule")
         self.assertFalse(self.env.rules)
         self.box("I understand").check().run()
-        self.click("Reset everything")
+        self.click("Clear all rooms")
         self.assertFalse(self.env.rooms)
         self.assertFalse(self.app.session_state["studio"].log)

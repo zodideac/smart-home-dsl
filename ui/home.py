@@ -47,7 +47,7 @@ def dashboard(studio, send):
     if studio.log:
         st.subheader("Recent updates")
         for raw, reply, _ in reversed(studio.log[-4:]):
-            st.caption(friendly(reply["message"], studio.env.rooms) if reply["ok"] else "Command rejected. See Chat for details.")
+            st.caption(friendly(reply["message"], studio.env.rooms) if reply["ok"] else "Command rejected. See Assistant for details.")
 
 
 def create_device(rooms, send):

@@ -23,7 +23,7 @@ def automation(studio, send):
     sensors = options(rooms, "sensor")
     switches = options(rooms, "actuator", "Bool")
     if not sensors or not switches:
-        st.info("Add a sensor and an on/off device on the Dashboard to build a rule.")
+        st.info("Add a sensor and an on/off device on My Home to build a rule.")
     else:
         with st.container(border=True):
             st.subheader("When")
@@ -61,7 +61,7 @@ def automation(studio, send):
 def simulation(studio, send):
     sensors = options(studio.env.snapshot()["rooms"], "sensor")
     if not sensors:
-        st.info("Add a sensor on the Dashboard to try a reading.")
+        st.info("Add a sensor on My Home to try a reading.")
         return
     source = st.selectbox("Sensor", list(sensors), format_func=display)
     sensor = sensors[source]
