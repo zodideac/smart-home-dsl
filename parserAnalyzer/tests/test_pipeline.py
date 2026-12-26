@@ -31,6 +31,38 @@ class PipelineCase(unittest.TestCase):
             self.assertTrue(self.say(line)["ok"], line)
 
 
+class TemperatureRangeTests(PipelineCase):
+    def test_inclusive_boundaries(self):
+        self.assertTrue(self.say("define sensor temp in kitchen as -30C")["ok"])
+        for reading, expected in [("60C", "60C"), ("-22F", "-30C"), ("140F", "60C"),
+                                  ("-30C", "-30C"), ("50C + 10C", "60C")]:
+            with self.subTest(reading=reading):
+                self.assertEqual(self.say("simulate kitchen temp to " + reading)["value"], expected)
+
+    def test_out_of_range_commands_are_semantic_errors_without_a_commit(self):
+        self.setup_kitchen()
+        self.assertTrue(self.say("define actuator ac in kitchen as 20C")["ok"])
+        before = self.env.history
+        for command in ("define sensor extra in kitchen as 100C",
+                        "add sensor outdoor in garden at -31C",
+                        "simulate kitchen temp to -30.01C",
+                        "simulate kitchen temp to 60.01C",
+                        "make kitchen temp 141F",
+                        "set kitchen ac to -22.01F",
+                        "set kitchen ac to 40C + 30C",
+                        "when kitchen temp > 140.01F then set kitchen fan to on",
+                        "when kitchen temp < 10C - 41C then set kitchen fan to off",
+                        "when kitchen temp > 40C then set kitchen ac to 61C",
+                        "when kitchen temp > 40C then set kitchen ac to kitchen temp + 70C"):
+            with self.subTest(command=command):
+                reply = self.say(command)
+                self.assertEqual(reply.get("stage"), "semantic", reply)
+                self.assertEqual(reply["error_type"], "Temperature Range Error")
+                self.assertIn("-30°C", reply["message"])
+                self.assertIn("140°F", reply["message"])
+                self.assertIs(self.env.history, before)
+
+
 class ValidSentenceTests(PipelineCase):
     def test_declare_sensor_actuator_list_and_time(self):
         self.assertEqual(self.say("define sensor temp in kitchen as 20C")["declared"],

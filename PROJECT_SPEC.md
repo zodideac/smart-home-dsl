@@ -67,6 +67,7 @@ smart-home-dsl/
 | **Show** | `show (devices\|rules\|symbol table)` | `list devices` · `view rules` · `show house` |
 
 - **Literals:** `20C`/`80F` (`Temp`), `10m`/`30s` (`Time`), `on`/`off`/`true`/`false` (`Bool`). Internal base units are Celsius (`C`) and seconds (`S`).
+- **Temperature limits.** Temperature literals and arithmetic results must stay within −30°C to 60°C inclusive (−22°F to 140°F). Registration checks the condition and constant parts of the action. When a rule fires, the engine evaluates its action using current values. A range error rejects the entire command, including earlier actions and latch changes in the same simulation.
 - **Operators:** `+ -` and `> < >= <= == !=`. Subtracting values requires spaces around `-` (`30C - 5C`).
 - **Names and Forms:** Accepts `ID` (`[a-zA-Z_][a-zA-Z0-9_]*`), `QUOTED_ID` (`"living room"`), and 11 contextual keywords (`sensor`, `actuator`, `status`, `devices`, `rules`, `symbol`, `table`, `celsius`, `fahrenheit`, `seconds`, `minutes`). 16 structural words (`define`, `set`, `simulate`, `when`, `then`, `in`, `as`, `to`, `what`, `is`, `of`, `show`, `on`, `off`, `true`, `false`) are reserved unless quoted. `canonical_name()` collapses spaces, hyphens, and underscores to `_` (`"Living Room"` $\equiv$ `living-room` $\equiv$ `living_room`).
 - **Semantics and Rules:** `set` applies only to actuators; `simulate` applies only to sensors and evaluates rules in one pass with rising-edge latching (`false -> true`). `DeleteRuleOp` is exposed via confirmed deletion in **Automations** (not in `Domus.g4` chat grammar).
@@ -104,7 +105,7 @@ smart-home-dsl/
 ```powershell
 pip install -r requirements.txt
 python parserAnalyzer/run.py gen                  # regenerate ANTLR files (requires Java)
-python parserAnalyzer/run.py test                 # 289 tests (288 passed, 1 pre-gen skipped on 2026-12-26)
-python -m unittest discover -s tests/ui -v        # 20 UI tests (re-run to verify after label sync)
+python parserAnalyzer/run.py test                 # 293 tests (292 passed, missing-parser test run separately)
+python -m unittest discover -s tests/ui -v        # 22 UI tests including temperature limits
 python -m streamlit run main.py                   # launch DOMUS Smart Home Studio
 ```

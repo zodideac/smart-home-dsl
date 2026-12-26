@@ -259,6 +259,8 @@ def _type(err, op, vocab):
 
 def friendly_error(err, op, vocab):
     names = {cls.__name__ for cls in type(err).__mro__}
+    if "TemperatureRangeError" in names:
+        return Coaching("temperature_range", err.message)
     if "ScopeError" in names:
         return _scope(err, op, vocab)
     if "MutabilityError" in names:

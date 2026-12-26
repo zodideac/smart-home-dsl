@@ -1,5 +1,6 @@
 import streamlit as st
 
+from module.utilFunction import temperature_bounds
 from ui.language import display_name, friendly, identifier
 
 
@@ -60,9 +61,12 @@ def create_device(rooms, send):
                          key="name:" + template)
     if template in ("Temperature", "Timer"):
         temp = template == "Temperature"
-        number = st.number_input("Initial reading", value=20.0 if temp else 0.0,
-                                 min_value=None if temp else 0.0, key="value:" + template)
         unit = st.selectbox("Unit", ["C", "F"] if temp else ["s", "m"])
+        low, high = temperature_bounds(unit) if temp else (0.0, None)
+        number = st.number_input("Initial reading", value=20.0 if temp else 0.0,
+                                 min_value=low, max_value=high, key="value:" + template)
+        if temp:
+            st.caption(f"Allowed range: {low:g} to {high:g} °{unit}")
         value = f"{number:.2f}{unit}"
     else:
         value = st.selectbox("Initial state", ["off", "on"])

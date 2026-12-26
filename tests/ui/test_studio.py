@@ -69,6 +69,16 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(len(self.home.history), 3)
         self.assertEqual(len(self.home.run("make living room temp 30C")["triggered"]), 1)
 
+    def test_rejected_temperature_does_not_change_preview_or_saved_state(self):
+        before = self.path.read_bytes()
+        command = "simulate living_room temp to 60.01C"
+        reply, preview = self.home.preview(command)
+        self.assertEqual(reply["error_type"], "Temperature Range Error")
+        self.assertEqual(preview, self.home.env.snapshot())
+        self.assertFalse(self.home.run(command)["ok"])
+        self.assertEqual(self.path.read_bytes(), before)
+        self.assertEqual(len(self.home.history), 3)
+
     def test_undo_restores_both_devices_and_latch(self):
         before = self.home.env.snapshot()
         self.home.run("make living room temp 30C")
@@ -205,6 +215,27 @@ class VisualTests(unittest.TestCase):
         self.click("All devices")
         self.app.run()
         self.assertEqual(len(self.app.chat_message), 2)
+
+    def test_temperature_bounds_across_forms_and_preview(self):
+        app = self.app
+
+        def check_units():
+            for unit, bounds in (("F", (-22., 140.)), ("C", (-30., 60.))):
+                next(w for w in app.selectbox if w.label == "Unit").select(unit).run()
+                self.assertFalse(app.exception)
+                field = app.number_input[0]
+                self.assertEqual((field.min, field.max), bounds)
+                self.assertTrue(field.min <= field.value <= field.max)
+
+        check_units()
+        self.build()
+        check_units()
+        self.page("Simulator")
+        self.assertEqual((app.slider[0].min, app.slider[0].max), (-30., 60.))
+        for reading in (60., -30.):
+            app.slider[0].set_value(reading).run()
+            self.click("Apply to Home")
+            self.assertEqual(self.env.lookup("kitchen", "temp").value, reading)
 
     def test_multiword_form_names_through_rule_and_preview(self):
         app = self.app

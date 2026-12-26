@@ -1,7 +1,7 @@
 """Stage 4/5 tests: build Op nodes directly (no ANTLR needed) and run them.
 
 Every expected value below is a hand-derived literal:
-  80F = (80-32)*5/9 = 26.666...C      86F = 30C       212F = 100C
+  80F = (80-32)*5/9 = 26.666...C      86F = 30C       140F = 60C
   10m = 600s
 """
 import copy
@@ -17,7 +17,7 @@ from module.ASTUtils import (DeleteRuleOp, BinExpr, BoolLit, DeclareOp, DeviceRe
                              QueryOp, RuleOp, ShowOp, UnitLit, convert_unit)
 from module.Database import Database
 from module.utilFunction import (UNDO_LIMIT, Device, DomusError, DomusSyntaxError,
-                                 DomusTypeError, Environment,
+                                 DomusTypeError, Environment, TemperatureRangeError,
                                  Err, History, HomeState, MutabilityError, Ok, RuleError,
                                  ScopeError, check_expr, check_scope, compile_rule, eval_expr,
                                  extract_refs, step, type_of, unwrap)
@@ -128,8 +128,11 @@ class MutateTests(unittest.TestCase):
 
     def test_fahrenheit_is_coerced_to_celsius_on_store(self):
         env = kitchen_env()
-        run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(212, "F")))
-        self.assertEqual(value(env, "kitchen", "temp"), "100C")
+        run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(140, "F")))
+        self.assertEqual(value(env, "kitchen", "temp"), "60C")
+        with self.assertRaises(TemperatureRangeError):
+            run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(212, "F")))
+        self.assertEqual(value(env, "kitchen", "temp"), "60C")
 
     def test_bool_into_temp_sensor_is_a_type_error(self):
         env = kitchen_env()
@@ -815,6 +818,43 @@ class PurityTests(unittest.TestCase):
     def test_an_unknown_command_is_a_programming_error(self):
         with self.assertRaises(TypeError):
             step(self.house(), "turn on the fan")
+
+
+class TemperatureLimitTests(unittest.TestCase):
+    def test_rule_overflow_rolls_back_the_reading_earlier_actions_and_latches(self):
+        env = kitchen_env()
+        run(env, DeclareOp("actuator", ["ac"], "kitchen", UnitLit(20, "C")))
+        run(env, hot_rule())
+        action = BinExpr("+", DeviceRef("kitchen", "temp"), UnitLit(10, "C"))
+        run(env, RuleOp(hot_rule().cond, "kitchen", "ac", action))
+        before = env.history
+        with self.assertRaises(TemperatureRangeError):
+            run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(51, "C")))
+        self.assertIs(env.history, before)
+        reply = run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(50, "C")))
+        self.assertEqual(len(reply["triggered"]), 2)
+        self.assertEqual(value(env, "kitchen", "ac"), "60C")
+
+    def test_legacy_data_is_backed_up_on_first_write_only(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "state.json")
+            data = kitchen_env().state.to_dict()
+            data["rooms"]["kitchen"]["temp"]["value"] = 100
+            data["rules"] = [hot_rule().to_state(), hot_rule(limit=UnitLit(-31, "C")).to_state()]
+            db = Database(path)
+            db.save(data)
+            env = Environment(db)
+            self.assertEqual(value(env, "kitchen", "temp"), "60C")
+            self.assertEqual(len(env.load_warnings), 2)
+            self.assertEqual(env.state.rules, ((hot_rule(), True),))
+            self.assertEqual(db.load(), data)
+            self.assertEqual(os.listdir(folder), ["state.json"])
+            for n in (50, 40):
+                run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(n, "C")))
+            backup, = [name for name in os.listdir(folder) if name.endswith(".bak")]
+            self.assertEqual(Database(os.path.join(folder, backup)).load(), data)
+            self.assertFalse(Environment(db).load_warnings)
+            self.assertEqual(value(env, "kitchen", "fan"), "off")
 
 
 class CoverageGapTests(unittest.TestCase):

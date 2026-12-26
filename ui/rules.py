@@ -1,5 +1,6 @@
 import streamlit as st
 
+from module.utilFunction import temperature_bounds
 from ui.language import display_name, friendly, identifier
 
 
@@ -36,9 +37,12 @@ def automation(studio, send):
                 a, b, c = st.columns([2, 2, 1])
                 op = a.selectbox("Comparison", [">", "<", ">=", "<=", "==", "!="])
                 temp = dtype == "Temp"
-                number = b.number_input("Threshold", value=80.0 if temp else 10.0,
-                                        min_value=None if temp else 0.0)
                 unit = c.selectbox("Unit", ["F", "C"] if temp else ["s", "m"])
+                low, high = temperature_bounds(unit) if temp else (0.0, None)
+                default = {"F": 80.0, "C": 30.0}.get(unit, 10.0)
+                number = b.number_input("Threshold", value=default, min_value=low, max_value=high)
+                if temp:
+                    b.caption(f"Allowed range: {low:g} to {high:g} °{unit}")
                 value = f"{number:.2f}{unit}"
             st.subheader("Then")
             target = st.selectbox("Device", list(switches), format_func=display)
@@ -71,8 +75,11 @@ def simulation(studio, send):
     else:
         current = float(sensor["value"][:-1])
         unit = sensor["value"][-1]
-        low, high = (-30., 60.) if unit == "C" else (0., 3600.)
-        new = st.slider(f"Preview reading ({unit})", min(low, current), max(high, current),
+        if sensor["type"] == "Temp":
+            low, high = temperature_bounds(unit)
+        else:
+            low, high = min(0., current), max(3600., current)
+        new = st.slider(f"Preview reading ({unit})", low, high,
                         current, step=0.1, key=f"preview:{source}:{current}")
         value = f"{new:.2f}{unit}"
     command = f"simulate {reference(source)} to {value}"

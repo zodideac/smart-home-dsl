@@ -41,6 +41,7 @@ Input is case insensitive. Canonical syntax is always tried first, and casual En
 
 - **Names:** Supports plain identifiers (`kitchen`), quoted names (`"living room"`), and contextual domain words (`status`, `table`, `rules`). Spaces, hyphens, and underscores normalize to one key (`"Living Room"`, `living-room`, `living_room`).
 - **Units:** `C`, `F` (temperature) and `s`, `m` (time). Subtracting values requires spaces around `-` (`30C - 5C`).
+- **Temperature limits.** My Home, Automations, Simulator and Assistant accept −30°C through 60°C (−22°F through 140°F), including both endpoints. The limit also applies to arithmetic and rule actions. A rejected command leaves the home unchanged.
 - **Export scope:** Home Assistant export supports strict numeric sensor threshold rules (`>` or `<`) with constant `on` or `off` switch actions, and withholds the file if any saved rule cannot be represented.
 
 ## Tests
@@ -52,8 +53,8 @@ Input is case insensitive. Canonical syntax is always tried first, and casual En
 
 The generated parser causes one expected skip (`MissingAntlrTests`), which verifies how the controller handles missing parser files.
 
-- `run.py test`: **289 tests** (`288` passed, `1` skipped pre-generation check on `2026-12-26`), covering grammar, Names and Forms, normalizer, structured `err.fields` coaching (`176` pipeline), functional core and Undo (`98` semantic), plus preview and YAML export (`15` facade).
-- `tests/ui`: **20 UI tests** covering `My Home`, `Automations`, `Simulator`, `Assistant`, `Export Config`, `Developer View`, and `?s=` session isolation across refreshes.
+- `run.py test` covers **293 tests** across the pipeline (178), semantics (100) and facades (15). With the generated parser present, 292 passed and the missing-parser check passed separately in an isolated copy.
+- `tests/ui` covers **22 tests** across `My Home`, `Automations`, `Simulator`, `Assistant`, `Export Config`, `Developer View`, temperature limits and `?s=` session isolation across refreshes.
 - After editing `parserAnalyzer/Domus.g4`, run `python parserAnalyzer/run.py gen` (requires Java) before running tests.
 
 ## Project structure
@@ -79,6 +80,7 @@ smart-home-dsl/
 
 ## Notes and limits
 
+- When opening an older home, Studio warns about readings adjusted to the nearest limit and skips rules with out-of-range constants. The first save backs up the original file as `<filename>.*.bak` in the same directory. Recreate skipped rules with valid temperatures.
 - Undo history is stored per browser session (up to 30 actions) and resets on page reload, while committed rooms, devices, and rules persist via `?s=<id>` (or `domus_state.json` when `DOMUS_PERSIST=1`).
 - With `DOMUS_PERSIST=1`, one shared `domus_state.json` is used across browser tabs, and editing in another tab clears stale Undo history in the current tab.
 - Confirmed rule deletion is available in **Automations** (`DeleteRuleOp`) and is not exposed as an Assistant chat command.

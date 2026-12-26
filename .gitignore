@@ -3,4 +3,5 @@ __pycache__/
 domus_state.json
 domus_state.json.tmp
 domus_state.json.corrupt
+domus_state.json.*.bak
 .venv/

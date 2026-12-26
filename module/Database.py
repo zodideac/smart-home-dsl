@@ -8,6 +8,8 @@ MongoDB is NOT implemented; swap this class out if the course needs it.
 """
 import json
 import os
+import shutil
+import tempfile
 
 
 def empty_state():
@@ -35,6 +37,15 @@ class Database:
             except OSError:
                 pass
             return empty_state()
+
+    def backup(self):
+        """Keep the original bytes before the first write after a migration."""
+        if self.path:
+            path = os.path.abspath(self.path)
+            with open(path, "rb") as source, tempfile.NamedTemporaryFile(
+                    dir=os.path.dirname(path), prefix=os.path.basename(path) + ".",
+                    suffix=".bak", delete=False) as target:
+                shutil.copyfileobj(source, target)
 
     def save(self, state):
         if not self.path:

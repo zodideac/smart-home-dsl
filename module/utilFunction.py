@@ -15,7 +15,7 @@ Imperative shell
   `Environment` holds the current HomeState and the Database. It runs `step`,
   saves the next state, then makes it current.
 
-All checks run BEFORE the next state is built, so a rejected command changes nothing.
+Only a fully validated transition can be committed, so a rejected command changes nothing.
 """
 import operator
 from dataclasses import dataclass, field, replace
@@ -28,6 +28,13 @@ from module.ASTUtils import (ARITH_OPS, BASE_UNITS, ORDER_OPS, TYPE_NAMES, UNIT_
 from module.Database import Database
 
 QUERY_UNITS = {"celsius": "C", "fahrenheit": "F", "seconds": "S", "minutes": "M"}
+TEMP_MIN_C, TEMP_MAX_C = -30.0, 60.0
+
+
+def temperature_bounds(unit):
+    """Inclusive limits in the unit selected by the user."""
+    convert = convert_unit("C")(unit)
+    return convert(TEMP_MIN_C), convert(TEMP_MAX_C)
 
 # First-class functions: each operator symbol maps to the function that computes it.
 OPERATORS = {"+": operator.add, "-": operator.sub,
@@ -66,6 +73,17 @@ class DomusSyntaxError(DomusError):
 
 class DomusTypeError(DomusError):
     label = "Type Error"
+
+
+class TemperatureRangeError(DomusError):
+    label = "Temperature Range Error"
+
+    def __init__(self, value):
+        low_f, high_f = temperature_bounds("F")
+        super().__init__(
+            f"Temperature must be between {TEMP_MIN_C:g}°C and {TEMP_MAX_C:g}°C "
+            f"({low_f:g}°F to {high_f:g}°F), inclusive.",
+            reason="temperature_range", value=value, minimum=TEMP_MIN_C, maximum=TEMP_MAX_C)
 
 
 class MutabilityError(DomusError):
@@ -269,17 +287,40 @@ def check_expr(state, e):
 
 
 def eval_expr(state, e):
-    """Value of a checked expression, in internal units (F->C, m->s)."""
+    """Evaluate a type-checked expression in internal units (F->C, m->s)."""
+    return _evaluate(state, e)[0]
+
+
+def _evaluate(state, e):
+    """Carry the dimension so a comparison cannot hide an invalid temperature."""
     match e:
         case UnitLit():
-            return e.normalized
+            value, dtype = e.normalized, e.dtype
         case BoolLit(value):
-            return value
+            return value, "bool"
         case DeviceRef(room, device):
-            return state.rooms[room][device].value
+            dev = state.rooms[room][device]
+            value, dtype = dev.value, dev.dtype
         case BinExpr(op, left, right):
-            return OPERATORS[op](eval_expr(state, left), eval_expr(state, right))
-    raise TypeError("unknown expression %r" % (e,))
+            lhs, dtype = _evaluate(state, left)
+            rhs, _ = _evaluate(state, right)
+            value = OPERATORS[op](lhs, rhs)
+            if op not in ARITH_OPS:
+                return value, "bool"
+        case _:
+            raise TypeError("unknown expression %r" % (e,))
+    if dtype == "temp" and not TEMP_MIN_C <= value <= TEMP_MAX_C:
+        raise TemperatureRangeError(value)
+    return value, dtype
+
+
+def _check_constants(state, expr):
+    """Only constant parts of a rule action are known before it fires."""
+    if not extract_refs(expr):
+        eval_expr(state, expr)
+    elif isinstance(expr, BinExpr):
+        _check_constants(state, expr.left)
+        _check_constants(state, expr.right)
 
 
 # ------------------------------------------------------------------ rules
@@ -349,6 +390,14 @@ def _wrong_value(room, device, expected, got, by_rule):
 def step(state, op):
     """The pure transition: Ok((next_state, reply)) or Err(error).
     Read-only commands return the same state object they were given."""
+    try:
+        return _transition(state, op)
+    except TemperatureRangeError as error:
+        # Discard the entire candidate, including any earlier actions and latches.
+        return Err(error)
+
+
+def _transition(state, op):
     match op:
         case DeclareOp():
             return _declare(state, op)
@@ -453,6 +502,7 @@ def _add_rule(state, op):
         return Ok(op)
 
     def add(_):
+        _check_constants(state, op.expr)
         predicate, _transform = compile_rule(op)
         # Registering never fires; a rule that is already true waits for its
         # next false -> true transition.
@@ -527,16 +577,40 @@ def snapshot(state):
 
 
 # ----------------------------------------------------------------- environment
+def _restore_home(state):
+    """Adapt legacy temperatures in memory. Never execute actions during load."""
+    changes = []
+    for room, devices in state.rooms.items():
+        for name, dev in devices.items():
+            if dev.dtype == "temp" and not TEMP_MIN_C <= dev.value <= TEMP_MAX_C:
+                bounded = max(TEMP_MIN_C, min(TEMP_MAX_C, dev.value))
+                state = state.with_value(room, name, bounded)
+                changes.append(f"{room}.{name} adjusted from {dev.value:g}°C to {bounded:g}°C.")
+
+    rules = []
+    for rule, _ in state.rules:
+        try:
+            _check_constants(state, rule.cond)
+            _check_constants(state, rule.expr)
+        except TemperatureRangeError:
+            changes.append(f"Skipped out-of-range rule: {rule.text}.")
+            continue
+        try:
+            latch = bool(eval_expr(state, rule.cond))
+        except TemperatureRangeError:
+            # A dynamic expression can become valid again on the next simulation.
+            latch = False
+        rules.append((rule, latch))
+    return replace(state, rules=rules), changes
+
+
 class Environment:
     """Imperative shell: the undo History plus the Database.
     `run(op)` is the only way in; `commit` is the only side effect."""
 
     def __init__(self, db=None):
         self.db = db if db is not None else Database(None)
-        state = HomeState.from_dict(self.db.load())
-        # Latches are recomputed from current values, so a reload never re-fires.
-        state = replace(state, rules=[(rule, bool(eval_expr(state, rule.cond)))
-                                      for rule, _ in state.rules])
+        state, self.load_warnings = _restore_home(HomeState.from_dict(self.db.load()))
         self.history = History((state,))
 
     def run(self, op):
@@ -553,7 +627,10 @@ class Environment:
 
     def commit(self, history):
         """Make `history` current. Save first, then switch: if saving fails, nothing changes."""
+        if self.load_warnings:
+            self.db.backup()
         self.db.save(history.current.to_dict())
+        self.load_warnings = []
         self.history = history
 
     # ---- read-only views (the UI and the controller read these) -------------
