@@ -263,6 +263,14 @@ def _type(err, op, vocab):
 
 def friendly_error(err, op, vocab):
     names = {cls.__name__ for cls in type(err).__mro__}
+    if "RuleError" in names and err.fields.get("reason") == "automation_conflict":
+        f = err.fields
+        target = _both(f["room"], f["device"])
+        message = (f"Cannot set {target} to {f['requested']}. "
+                   f"Rule {f['index']} requires {f['required']} when {f['condition']}.")
+        for room, device, value in f["readings"]:
+            message += f" {_both(room, device)} is {value}."
+        return Coaching("automation_conflict", message, ("show rules",))
     if "TemperatureRangeError" in names:
         return Coaching("temperature_range", err.message)
     if "ScopeError" in names:

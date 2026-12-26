@@ -31,6 +31,30 @@ class PipelineCase(unittest.TestCase):
             self.assertTrue(self.say(line)["ok"], line)
 
 
+class AutomationPriorityTests(PipelineCase):
+    def test_manual_fan_commands_follow_the_active_rule_including_at_30c(self):
+        self.setup_kitchen()
+        for rule in ("when kitchen temp <= 30C then set kitchen fan to off",
+                     "when kitchen temp > 30C then set kitchen fan to on"):
+            self.assertTrue(self.say(rule)["ok"])
+        for temp, status, blocked, index in [(20, "off", "turn on the fan", 1),
+                                             (31, "on", "turn off the fan", 2),
+                                             (30, "off", "set kitchen fan to on", 1)]:
+            with self.subTest(temp=temp):
+                if temp != 20:
+                    self.assertEqual(len(self.say(f"simulate kitchen temp to {temp}C")["triggered"]), 1)
+                before = self.env.history
+                reply = self.say(blocked)
+                self.assertFalse(reply["ok"])
+                self.assertEqual(reply["stage"], "semantic")
+                self.assertEqual(reply["debug"]["coaching"], "automation_conflict")
+                self.assertIn(f"Rule {index} requires {status}", reply["message"])
+                self.assertIn(f"Kitchen Temp is {temp}C", reply["message"])
+                self.assertIs(self.env.history, before)
+                self.assertEqual(self.say("what is kitchen fan")["value"], status)
+                self.assertTrue(self.say("set kitchen fan to " + status)["ok"])
+
+
 class TemperatureRangeTests(PipelineCase):
     def test_inclusive_boundaries(self):
         self.assertTrue(self.say("define sensor temp in kitchen as -30C")["ok"])
@@ -969,7 +993,8 @@ class CasualEnglishTests(TaskBCase):
                          'when "living room" temp > 80f then set "living room" fan to on')
         move = self.say("make living room temp 30C")
         self.assertEqual(len(move["triggered"]), 1)
-        self.assertEqual(self.say("turn off living room fan")["ok"], True)
+        self.assertEqual(self.say("turn off living room fan")["error_type"], "Rule Error")
+        self.assertEqual(self.say("what is living room fan")["value"], "on")
         self.assertEqual(self.say("how hot is living room temp in fahrenheit?")["value"], "86F")
         self.assertEqual([d["name"] for d in self.say("check living room")["devices"]],
                          ["temp", "fan", "alarm"])
@@ -1369,8 +1394,9 @@ class ShowStatusAndRhsEndToEndTests(TaskBCase):
             self.say("turn off den switch")
             self.say("make kitchen temp 25C")                   # fan off == switch off: false -> true, fires
             self.assertEqual(self.say("what is kitchen alarm")["value"], "on", text)
-            self.say("turn off kitchen alarm")
+            self.assertFalse(self.say("turn off kitchen alarm")["ok"])
             self.say("turn on den switch")                       # fan off != switch on -> quiet
+            self.assertTrue(self.say("turn off kitchen alarm")["ok"])
             self.say("make kitchen temp 26C")
             self.assertEqual(self.say("what is kitchen alarm")["value"], "off", text)
 

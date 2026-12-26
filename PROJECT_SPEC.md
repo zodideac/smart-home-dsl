@@ -71,6 +71,7 @@ smart-home-dsl/
 - **Operators:** `+ -` and `> < >= <= == !=`. Subtracting values requires spaces around `-` (`30C - 5C`).
 - **Names and Forms:** Accepts `ID` (`[a-zA-Z_][a-zA-Z0-9_]*`), `QUOTED_ID` (`"living room"`), and 11 contextual keywords (`sensor`, `actuator`, `status`, `devices`, `rules`, `symbol`, `table`, `celsius`, `fahrenheit`, `seconds`, `minutes`). 16 structural words (`define`, `set`, `simulate`, `when`, `then`, `in`, `as`, `to`, `what`, `is`, `of`, `show`, `on`, `off`, `true`, `false`) are reserved unless quoted. `canonical_name()` collapses spaces, hyphens, and underscores to `_` (`"Living Room"` $\equiv$ `living-room` $\equiv$ `living_room`).
 - **Semantics and Rules:** `set` applies only to actuators; `simulate` applies only to sensors and evaluates rules in one pass with rising-edge latching (`false -> true`). `DeleteRuleOp` is exposed via confirmed deletion in **Automations** (not in `Domus.g4` chat grammar).
+- **Automation priority.** A manual `set` must agree with every rule targeting that room and device whose condition is true in the current state. The engine evaluates each required value in internal units. The first disagreement returns a `RuleError` with reason `automation_conflict` and leaves state, history and latches unchanged. Manual checks never fire rules. Saving a rule still initializes its latch without executing the action.
 - **Home Assistant Export:** `Exporter.py` exports rules matching `when <sensor> (> | <) <limit> then set <actuator> to (on | off)` with Celsius/seconds thresholds rounded to 2 decimal places (`26.67`); unsupported rules reject the export cleanly.
 
 ---
@@ -105,7 +106,7 @@ smart-home-dsl/
 ```powershell
 pip install -r requirements.txt
 python parserAnalyzer/run.py gen                  # regenerate ANTLR files (requires Java)
-python parserAnalyzer/run.py test                 # 293 tests (292 passed, missing-parser test run separately)
-python -m unittest discover -s tests/ui -v        # 24 UI tests including temperature limits and cached homes
+python parserAnalyzer/run.py test                 # 300 tests (299 passed, missing-parser test run separately)
+python -m unittest discover -s tests/ui -v        # 29 UI tests including automation priority
 python -m streamlit run main.py                   # launch DOMUS Smart Home Studio
 ```

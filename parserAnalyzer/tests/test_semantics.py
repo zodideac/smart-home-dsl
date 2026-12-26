@@ -267,11 +267,11 @@ class ReactiveEvaluationTests(unittest.TestCase):
         run(env, hot_rule())
         first = run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(30, "C")))
         self.assertEqual(len(first["triggered"]), 1)
-        # still hot: no new edge, so the manual override below must survive
-        run(env, MutateOp("set", "kitchen", "fan", BoolLit(False)))
+        with self.assertRaises(RuleError):
+            run(env, MutateOp("set", "kitchen", "fan", BoolLit(False)))
         again = run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(35, "C")))
         self.assertEqual(again["triggered"], [])
-        self.assertEqual(value(env, "kitchen", "fan"), "off")
+        self.assertEqual(value(env, "kitchen", "fan"), "on")
 
     def test_rule_rearms_after_condition_goes_false(self):
         env = kitchen_env()
@@ -315,7 +315,7 @@ class ReactiveEvaluationTests(unittest.TestCase):
             again = run(env2, MutateOp("simulate", "kitchen", "temp", UnitLit(31, "C")))
             self.assertEqual(again["triggered"], [])
 
-    def test_set_never_evaluates_rules(self):
+    def test_set_does_not_fire_rules_for_other_devices(self):
         env = kitchen_env()
         run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(40, "C")))
         run(env, hot_rule())
@@ -330,6 +330,47 @@ class ReactiveEvaluationTests(unittest.TestCase):
                         "attic", "vent", BoolLit(True)))
         run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(31, "C")))
         self.assertEqual(value(env, "attic", "vent"), "on")
+
+
+class AutomationPriorityTests(unittest.TestCase):
+    def test_opposing_active_rules_block_both_directions_until_removed(self):
+        env = kitchen_env()
+        cond = BinExpr("<=", DeviceRef("kitchen", "temp"), UnitLit(30, "C"))
+        for desired in (False, True):
+            run(env, RuleOp(cond, "kitchen", "fan", BoolLit(desired)))
+        before = env.history
+        for requested, blocking in [(True, 1), (False, 2)]:
+            with self.assertRaises(RuleError) as caught:
+                run(env, MutateOp("set", "kitchen", "fan", BoolLit(requested)))
+            self.assertEqual(caught.exception.fields["index"], blocking)
+            self.assertIs(env.history, before)
+        run(env, DeleteRuleOp(1))
+        self.assertEqual(run(env, MutateOp("set", "kitchen", "fan", BoolLit(True)))["value"], "on")
+
+    def test_manual_check_uses_current_condition_without_advancing_latches(self):
+        env = kitchen_env()
+        run(env, RuleOp(DeviceRef("kitchen", "alarm"), "kitchen", "fan", BoolLit(True)))
+        run(env, MutateOp("set", "kitchen", "alarm", BoolLit(True)))
+        with self.assertRaises(RuleError):
+            run(env, MutateOp("set", "kitchen", "fan", BoolLit(False)))
+        self.assertFalse(env.state.rules[0][1])
+        reply = run(env, MutateOp("simulate", "kitchen", "temp", UnitLit(21, "C")))
+        self.assertEqual(len(reply["triggered"]), 1)
+        run(env, MutateOp("set", "kitchen", "alarm", BoolLit(False)))
+        self.assertEqual(run(env, MutateOp("set", "kitchen", "fan", BoolLit(False)))["value"], "off")
+
+    def test_computed_target_checks_normalized_values_and_exact_room(self):
+        env = kitchen_env()
+        for room in ("hall", "kitchen"):
+            run(env, DeclareOp("actuator", ["ac"], room, UnitLit(18, "C")))
+        desired = BinExpr("+", DeviceRef("kitchen", "temp"), UnitLit(5, "C"))
+        run(env, RuleOp(BoolLit(True), "hall", "ac", desired))
+        run(env, MutateOp("set", "kitchen", "ac", UnitLit(22, "C")))
+        with self.assertRaises(RuleError):
+            run(env, MutateOp("set", "hall", "ac", UnitLit(22, "C")))
+        reply = run(env, MutateOp("set", "hall", "ac", UnitLit(77, "F")))
+        self.assertEqual(reply["value"], "25C")
+        self.assertEqual(reply["triggered"], [])
 
 
 class QueryTests(unittest.TestCase):

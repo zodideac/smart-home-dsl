@@ -53,6 +53,8 @@ def automation(studio, send):
     st.subheader("Saved rules")
     if not snapshot["rules"]:
         st.caption("No rules yet.")
+    else:
+        st.caption("While a condition is true, manual commands must agree with its rule.")
     for i, rule in enumerate(snapshot["rules"], 1):
         with st.container(border=True):
             st.write(f"{i}. {friendly(rule, rooms)}")

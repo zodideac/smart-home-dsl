@@ -42,6 +42,7 @@ Input is case insensitive. Canonical syntax is always tried first, and casual En
 - **Names:** Supports plain identifiers (`kitchen`), quoted names (`"living room"`), and contextual domain words (`status`, `table`, `rules`). Spaces, hyphens, and underscores normalize to one key (`"Living Room"`, `living-room`, `living_room`).
 - **Units:** `C`, `F` (temperature) and `s`, `m` (time). Subtracting values requires spaces around `-` (`30C - 5C`).
 - **Temperature limits.** My Home, Automations, Simulator and Assistant accept −30°C through 60°C (−22°F through 140°F), including both endpoints. The limit also applies to arithmetic and rule actions. A rejected command leaves the home unchanged.
+- **Automation priority.** My Home and Assistant reject manual commands that disagree with any currently active rule for that device. For example, if a rule requires the kitchen fan to be off at or below 30°C, `turn on the fan` is blocked at 20°C. Use `show rules` to review the automations. If two active rules disagree, resolve the conflict in Automations before controlling the device manually.
 - **Export scope:** Home Assistant export supports strict numeric sensor threshold rules (`>` or `<`) with constant `on` or `off` switch actions, and withholds the file if any saved rule cannot be represented.
 
 ## Tests
@@ -53,8 +54,8 @@ Input is case insensitive. Canonical syntax is always tried first, and casual En
 
 The generated parser causes one expected skip (`MissingAntlrTests`), which verifies how the controller handles missing parser files.
 
-- `run.py test` covers **293 tests** across the pipeline (178), semantics (100) and facades (15). With the generated parser present, 292 passed and the missing-parser check passed separately in an isolated copy.
-- `tests/ui` covers **24 tests** across `My Home`, `Automations`, `Simulator`, `Assistant`, `Export Config`, `Developer View`, temperature limits and `?s=` session isolation across refreshes.
+- `run.py test` covers **300 tests** across the pipeline (182), semantics (103) and facades (15). With the generated parser present, 299 passed and the missing-parser check passed separately in an isolated copy.
+- `tests/ui` covers **29 tests** across `My Home`, `Automations`, `Simulator`, `Assistant`, `Export Config`, `Developer View`, automation priority, temperature limits and `?s=` session isolation across refreshes.
 - After editing `parserAnalyzer/Domus.g4`, run `python parserAnalyzer/run.py gen` (requires Java) before running tests.
 
 ## Project structure

@@ -309,6 +309,38 @@ class VisualTests(unittest.TestCase):
         self.app.run()
         self.assertEqual(len(self.app.chat_message), 2)
 
+    def test_manual_buttons_and_assistant_honor_the_same_active_rule(self):
+        app = self.app
+        studio = app.session_state["studio"]
+        for command in ("define sensor temp in kitchen as 20C", "add fan in kitchen"):
+            self.assertTrue(studio.run(command)["ok"])
+        self.page("Automations")
+        for comparison, power in (("<=", "off"), (">", "on")):
+            for label, option in (("Unit", "C"), ("Comparison", comparison), ("Turn device", power)):
+                next(w for w in app.selectbox if w.label == label).select(option).run()
+            app.number_input[0].set_value(30.).run()
+            self.click("Save rule")
+        self.assertEqual(len(self.env.rules), 2)
+        before = self.env.history
+        undo_count = len(studio.history)
+        self.page("My Home")
+        self.click("Turn on")
+        self.assertIn("Rule 1 requires off", app.error[0].value)
+        self.page("Assistant")
+        app.chat_input[0].set_value("turn on the fan").run()
+        self.assertFalse(app.exception)
+        self.assertIn("Kitchen Temp is 20C", app.error[0].value)
+        self.assertFalse(self.env.lookup("kitchen", "fan").value)
+        self.assertIs(self.env.history, before)
+        self.assertEqual(len(studio.history), undo_count)
+        self.page("Simulator")
+        app.slider[0].set_value(31.).run()
+        self.click("Apply to Home")
+        self.page("My Home")
+        self.click("Turn off")
+        self.assertIn("Rule 2 requires on", app.error[0].value)
+        self.assertTrue(self.env.lookup("kitchen", "fan").value)
+
     def test_temperature_bounds_across_forms_and_preview(self):
         app = self.app
 

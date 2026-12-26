@@ -8,7 +8,7 @@ Functional core
     1. looks the room/device up            (Scope check      -> ScopeError)
     2. checks hardware mutability          (set vs simulate  -> MutabilityError)
     3. statically type-checks expressions  (Temp/Time/Bool   -> DomusTypeError)
-    4. coerces units (F->C, m->s) and builds the next HomeState
+    4. coerces units, checks manual sets against active rules, and builds the next HomeState
     5. after a `simulate`, fires `when` rules whose condition just became true (edge-triggered)
 
 Imperative shell
@@ -443,6 +443,29 @@ def _declare(state, op):
     return check_expr(state, op.expr).then(no_duplicates).then(add)
 
 
+def _manual_conflict(state, op, dev, requested):
+    """Return the first active rule opposing a manual set, without firing any rules."""
+    for index, (rule, _) in enumerate(state.rules, 1):
+        if (rule.room, rule.device) != (op.room, op.device):
+            continue
+        # A set can change a condition without updating its simulation latch.
+        if not eval_expr(state, rule.cond):
+            continue
+        required = eval_expr(state, rule.expr)
+        if required == requested:
+            continue
+        readings = []
+        for ref in dict.fromkeys(extract_refs(rule.cond)):
+            source = state.rooms[ref.room][ref.device]
+            readings.append((ref.room, ref.device, format_value(source.dtype, source.value)))
+        return RuleError(
+            f"Manual set of {op.room}.{op.device} conflicts with rule {index}: {rule.text}.",
+            reason="automation_conflict", index=index, room=op.room, device=op.device,
+            requested=format_value(dev.dtype, requested), required=format_value(dev.dtype, required),
+            condition=str(rule.cond), readings=readings)
+    return None
+
+
 def _mutate(state, op):
     target = "%s.%s" % (op.room, op.device)
     where = {"room": op.room, "device": op.device, "verb": op.verb}
@@ -463,7 +486,12 @@ def _mutate(state, op):
             else _wrong_value(op.room, op.device, dev.dtype, vtype, by_rule=False))
 
     def apply(dev):
-        after = state.with_value(op.room, op.device, eval_expr(state, op.expr))
+        value = eval_expr(state, op.expr)
+        if op.verb == "set":
+            conflict = _manual_conflict(state, op, dev, value)
+            if conflict is not None:
+                return Err(conflict)
+        after = state.with_value(op.room, op.device, value)
         after, triggered = fire_rules(after) if op.verb == "simulate" else (after, [])
         shown = format_value(dev.dtype, after.rooms[op.room][op.device].value)
         lines = ["%s is now %s." % (target, shown)] + ["Rule fired: %s" % t["rule"] for t in triggered]
